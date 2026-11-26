@@ -1,0 +1,595 @@
+/**
+ * ============================================================
+ * FITUR v5.2 — Penggerak Olahraga Indonesia
+ *   1. Ekspor biodata ke Excel (semua atlet / per kejuaraan)
+ *   2–3. Validasi biodata: NISN wajib, No. HP atlet / orang tua
+ *   4. Template sertifikat per kejuaraan (gambar + tata letak isian)
+ *   5. Posisi foto ID card (disimpan per kartu: FotoPos)
+ *   6. Susunan acara & buku acara (sheet Acara)
+ *   7. Pembayaran Lynk.id (webhook + pencocokan tagihan)
+ *   8. Pengaturan logo per dokumen (ID card, sertifikat, invoice, buku)
+ *   9. Dashboard penyimpanan (Supabase, Google Drive, Spreadsheet)
+ * Semua rahasia (token webhook Lynk.id) hanya di Script Properties.
+ * ============================================================
+ */
+
+// ════════════════════════════════════════════════════════
+// 2–3. BIODATA: NISN wajib + No. HP atlet / orang tua
+// ════════════════════════════════════════════════════════
+/** 0812…, 62812…, +62 812… → 0812…; '' bila kosong; null bila tidak valid. */
+function normHp_(v) {
+  let s = String(v || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+  if (!s) return '';
+  if (/^62/.test(s)) s = '0' + s.slice(2);
+  else if (/^8/.test(s)) s = '0' + s;
+  return /^08\d{7,12}$/.test(s) ? s : null;
+}
+/** Menormalkan & memeriksa NISN dan nomor HP. Mengembalikan pesan galat atau ''. */
+function cekBiodata_(rec) {
+  rec.NISN = String(rec.NISN || '').replace(/\D/g, '');
+  if (rec.NISN.length !== 10) return 'NISN wajib diisi 10 digit angka.';
+  const hp = normHp_(rec.Telp), hpo = normHp_(rec.TelpOrtu);
+  if (hp === null) return 'No. HP atlet tidak valid (contoh 081234567890).';
+  if (hpo === null) return 'No. HP orang tua/wali tidak valid (contoh 081234567890).';
+  if (!hp && !hpo) return 'Isi minimal satu: No. HP atlet atau No. HP orang tua/wali.';
+  rec.Telp = hp; rec.TelpOrtu = hpo; rec.NamaOrtu = clean_(rec.NamaOrtu, 100);
+  return '';
+}
+/** Atlet lama (sebelum v5.2) yang belum lengkap — dipakai saat mengirim pendaftaran. */
+function biodataKurang_(p) {
+  const k = [];
+  if (String(p.NISN || '').replace(/\D/g, '').length !== 10) k.push('NISN');
+  if (!normHp_(p.Telp) && !normHp_(p.TelpOrtu)) k.push('No. HP atlet / orang tua');
+  return k;
+}
+
+// ════════════════════════════════════════════════════════
+// Pengaturan berukuran besar (logo_cfg, sert_tpl) — ditulis langsung
+// ════════════════════════════════════════════════════════
+function setSetting_(k, v) {
+  const set = settingsMap_(), rows = [];
+  if (v === null || v === undefined) delete set[k]; else set[k] = String(v);
+  Object.keys(set).forEach(function (x) { rows.push([x, set[x]]); });
+  rewrite_('Pengaturan', rows);
+}
+function jsonSet_(k, def) { try { const v = JSON.parse(settingsMap_()[k] || ''); return v && typeof v === 'object' ? v : def; } catch (e) { return def; } }
+const ID_OK = /^[\w-]{10,80}$/;
+
+// ════════════════════════════════════════════════════════
+// 8. LOGO per dokumen
+// logo_cfg = { lib:[{id,nama}], pakai:{idcard:[],sertifikat:[],dokumen:[],buku:[]}, ev:{EVID:{idcard:[],sertifikat:[],buku:[]}} }
+// ════════════════════════════════════════════════════════
+const LOGO_JENIS = ['idcard', 'sertifikat', 'dokumen', 'buku'];
+function logoCfg_() { const c = jsonSet_('logo_cfg', {}); c.lib = Array.isArray(c.lib) ? c.lib : []; c.pakai = c.pakai || {}; c.ev = c.ev || {}; return c; }
+function apiLogoSimpan_(ctx, d) {
+  const c = d.cfg || {}, lib = [], ada = {};
+  (Array.isArray(c.lib) ? c.lib : []).slice(0, 24).forEach(function (l) {
+    const id = clean_(l && l.id, 80); if (!ID_OK.test(id) || ada[id]) return; ada[id] = 1;
+    lib.push({ id: id, nama: clean_(l.nama, 60) || 'Logo' });
+  });
+  const saring = function (arr) { return (Array.isArray(arr) ? arr : []).map(String).filter(function (i) { return ada[i]; }).slice(0, 6); };
+  const pakai = {}; LOGO_JENIS.forEach(function (j) { if (c.pakai && Array.isArray(c.pakai[j])) pakai[j] = saring(c.pakai[j]); });
+  const ev = {}, evAda = byId_(readSheet_('Event'));
+  Object.keys(c.ev || {}).forEach(function (e) {
+    if (!evAda[e]) return; const o = {};
+    ['idcard', 'sertifikat', 'buku'].forEach(function (j) { if (Array.isArray(c.ev[e][j])) o[j] = saring(c.ev[e][j]); });
+    if (Object.keys(o).length) ev[e] = o;
+  });
+  const cfg = { lib: lib, pakai: pakai, ev: ev };
+  setSetting_('logo_cfg', JSON.stringify(cfg));
+  catat_(ctx, 'Pengaturan:logo_cfg', lib.length + ' logo');
+  return ok_({ cfg: cfg }, 'Pengaturan logo disimpan.');
+}
+
+// ════════════════════════════════════════════════════════
+// 4. TEMPLATE SERTIFIKAT per kejuaraan
+// sert_tpl = { '<EventID>' | '_': { umum|prestasi|partisipasi: { file, w, h, tata:{...} } } }
+// ════════════════════════════════════════════════════════
+const TPL_JENIS = ['umum', 'prestasi', 'partisipasi'];
+/** Template yang berlaku: event+jenis → event umum → semua event+jenis → semua event umum → null (desain bawaan). */
+function sertTpl_(evId, jenis) {
+  const t = jsonSet_('sert_tpl', {}), cari = [[evId, jenis], [evId, 'umum'], ['_', jenis], ['_', 'umum']];
+  for (let i = 0; i < cari.length; i++) { const o = t[cari[i][0]] && t[cari[i][0]][cari[i][1]]; if (o && o.file) return o; }
+  return null;
+}
+function tataBersih_(t) {
+  const o = {};
+  Object.keys(t || {}).slice(0, 20).forEach(function (k) {
+    if (!/^[a-z]{2,12}$/.test(k)) return; const f = t[k] || {}, n = function (v, a, b, def) { v = Number(v); return isNaN(v) ? def : Math.max(a, Math.min(b, v)); };
+    o[k] = { x: n(f.x, 0, 1, 0.5), y: n(f.y, 0, 1, 0.5), s: n(f.s, 0.005, 0.5, 0.04), c: /^#[0-9a-fA-F]{6}$/.test(f.c || '') ? f.c : '#1A1A1A',
+      a: ['left', 'center', 'right'].indexOf(f.a) >= 0 ? f.a : 'center', b: f.b ? 1 : 0, on: f.on === 0 || f.on === false ? 0 : 1, f: f.f === 'serif' || f.f === 'judul' ? f.f : 'teks',
+      w: n(f.w, 0.05, 1, 0.8), t: clean_(f.t, 160) };
+  });
+  return o;
+}
+function apiTplSimpan_(ctx, d) {
+  const ev = String(d.eventId || '') || '_', jenis = TPL_JENIS.indexOf(d.jenis) >= 0 ? d.jenis : 'umum';
+  if (ev !== '_' && !byId_(readSheet_('Event'))[ev]) return fail_('Event tidak ditemukan.');
+  const all = jsonSet_('sert_tpl', {}), lama = (all[ev] || {})[jenis] || {};
+  let file = lama.file || '', w = Number(d.w || lama.w || 0), h = Number(d.h || lama.h || 0);
+  if (d.file && d.file.b64) {
+    if (['image/jpeg', 'image/png'].indexOf(d.file.mime) < 0) return fail_('Template harus berupa gambar JPG atau PNG.');
+    if (!(w >= 1000 && h >= 700)) return fail_('Resolusi template terlalu kecil. Minimal 1000 × 700 piksel (disarankan 3508 × 2480).');
+    file = simpanBerkas_('sertifikat', 'template_' + (ev === '_' ? 'semua' : ev) + '_' + jenis + '.' + (d.file.mime === 'image/png' ? 'png' : 'jpg'), d.file.mime, d.file.b64).getId();
+    if (lama.file && lama.file !== file) { try { DriveApp.getFileById(lama.file).setTrashed(true); } catch (e) {} }
+  }
+  if (!file) return fail_('Unggah gambar template terlebih dahulu.');
+  all[ev] = all[ev] || {};
+  all[ev][jenis] = { file: file, w: w, h: h, tata: tataBersih_(d.tata), diperbarui: nowStr_() };
+  setSetting_('sert_tpl', JSON.stringify(all));
+  catat_(ctx, 'TemplateSertifikat:' + ev + ':' + jenis, d.file ? 'unggah template baru' : 'ubah tata letak');
+  return ok_({ tpl: all }, 'Template sertifikat disimpan.');
+}
+function apiTplHapus_(ctx, d) {
+  const ev = String(d.eventId || '') || '_', jenis = String(d.jenis || ''), all = jsonSet_('sert_tpl', {}), o = (all[ev] || {})[jenis];
+  if (!o) return fail_('Template tidak ditemukan.');
+  try { DriveApp.getFileById(o.file).setTrashed(true); } catch (e) {}
+  delete all[ev][jenis]; if (!Object.keys(all[ev]).length) delete all[ev];
+  setSetting_('sert_tpl', JSON.stringify(all));
+  catat_(ctx, 'TemplateSertifikat:' + ev + ':' + jenis, 'hapus');
+  return ok_({ tpl: all }, 'Template dihapus. Sertifikat kembali memakai desain bawaan.');
+}
+/** Tambahan data sertifikat untuk dibuat di browser: template & logo yang berlaku. */
+function sertExtra_(evId, jenis) {
+  const c = logoCfg_(), ev = c.ev[evId] || {}, l = ev.sertifikat || c.pakai.sertifikat;
+  return { tpl: sertTpl_(evId, jenis), logos: Array.isArray(l) ? l : null };
+}
+
+// ── Gambar (logo & template) untuk canvas: data URL, tanpa masalah CORS ──
+function asetBoleh_() {
+  const ok = {}, sm = settingsMap_(); if (ID_OK.test(sm.logo_url || '')) ok[sm.logo_url] = 1;
+  logoCfg_().lib.forEach(function (l) { ok[l.id] = 1; });
+  const t = jsonSet_('sert_tpl', {}); Object.keys(t).forEach(function (e) { Object.keys(t[e] || {}).forEach(function (j) { if (t[e][j] && t[e][j].file) ok[t[e][j].file] = 1; }); });
+  return ok;
+}
+function asetData_(id) {
+  const key = 'aset2_' + id; let s = zGet_(key); if (s) return s;
+  const b = DriveApp.getFileById(id).getBlob(), by = b.getBytes();
+  if (by.length > 4 * 1024 * 1024) throw new Error('Berkas gambar terlalu besar (maks 4 MB).');
+  s = 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(by);
+  zPut_(key, s, 21600);
+  return s;
+}
+/** Publik (tanpa login): hanya berkas logo & template yang terdaftar. */
+function asetGambar(ids) {
+  try {
+    _MEMO = {}; _TOUCH = {}; _RAW = {};
+    if (!rateLimit_('aset', 600, 60)) return fail_('Terlalu banyak permintaan. Coba lagi sebentar.');
+    const ok = asetBoleh_(), out = {};
+    (Array.isArray(ids) ? ids : []).map(String).filter(function (i) { return ok[i]; }).slice(0, 8).forEach(function (i) {
+      try { out[i] = asetData_(i); } catch (e) { console.warn('aset ' + i + ': ' + e.message); }
+    });
+    return ok_(out);
+  } catch (e) { return fail_(pesanAman_(e)); }
+}
+
+// ════════════════════════════════════════════════════════
+// 5. FOTO ID CARD — posisi/zoom per kartu ("x,y,z")
+// ════════════════════════════════════════════════════════
+function apiIdFotoPos_(ctx, d) {
+  const c = readSheet_('IDCard').filter(function (x) { return x.ID === d.id; })[0]; if (!c) return fail_('Kartu tidak ditemukan.');
+  let pos = '';
+  if (d.pos) {
+    const p = String(d.pos).split(',').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return fail_('Posisi tidak valid.');
+    pos = [Math.max(0, Math.min(1, p[0])), Math.max(0, Math.min(1, p[1])), Math.max(1, Math.min(4, p[2]))].map(function (v) { return Math.round(v * 1000) / 1000; }).join(',');
+  }
+  c.FotoPos = pos; upsertRows_('IDCard', [c]);
+  catat_(ctx, 'IDCard:' + c.ID, pos ? 'atur posisi foto ' + pos : 'posisi foto otomatis');
+  return ok_({ rec: c }, pos ? 'Posisi foto disimpan.' : 'Posisi foto dikembalikan ke otomatis.');
+}
+
+// ════════════════════════════════════════════════════════
+// 1. EKSPOR BIODATA (Excel dibuat di browser dengan SheetJS)
+// ════════════════════════════════════════════════════════
+function linkDrive_(id) { return id ? 'https://drive.google.com/file/d/' + id + '/view' : ''; }
+function apiEksporBiodata_(ctx, d) {
+  const evId = String(d.eventId || ''), sertaTolak = !!d.ditolak;
+  prefetch_(['Event', 'Peserta', 'Akun', 'Pendaftaran', 'Pengajuan', 'Kategori', 'Cabor', 'Official', 'Tagihan']);
+  const ev = byId_(readSheet_('Event')), e = evId ? ev[evId] : null;
+  if (evId && !e) return fail_('Event tidak ditemukan.');
+  const akun = byId_(readSheet_('Akun')), kat = byId_(readSheet_('Kategori')), cab = byId_(readSheet_('Cabor')), pgs = byId_(readSheet_('Pengajuan'));
+  const dokKey = Object.keys(DOK_DEF).filter(function (k) { return k !== 'foto'; });
+  const TIPE = { sekolah: 'Sekolah', dojo: 'Klub / dojo', mandiri: 'Mandiri / orang tua' };
+  const dasar = ['ID atlet', 'Nama lengkap', 'NIK', 'NISN', 'Tempat lahir', 'Tanggal lahir', 'Usia', 'Jenis kelamin', 'Jenjang', 'Kelas', 'Nama sekolah', 'Wilayah', 'Klub / dojo', 'Tingkatan / sabuk', 'No. KTA federasi', 'Berat (kg)',
+    'No. HP atlet', 'Nama orang tua / wali', 'No. HP orang tua / wali', 'Email', 'Kontingen (akun)', 'Jenis akun', 'Email akun', 'No. WA akun'];
+  const ujung = ['Tanggal input', 'Foto (tautan)'].concat(dokKey.map(function (k) { return DOK_DEF[k] + ' (tautan)'; }));
+  const baris = function (p, acuan) {
+    const a = akun[p.AkunID] || {}, dok = (function () { try { return JSON.parse(p.Dok || '{}'); } catch (x) { return {}; } })();
+    return { awal: [p.ID, p.Nama, p.NIK, p.NISN, p.TempatLahir, p.TglLahir, p.TglLahir ? umurPada_(p.TglLahir, acuan || todayStr_()) : '', p.JK === 'P' ? 'Putri' : p.JK === 'L' ? 'Putra' : '', p.Tingkat, p.Kelas, p.SekolahNama, p.Wilayah, p.DojoNama, p.Sabuk, p.NoKTA || p.NIKKenshi, p.Berat,
+      p.Telp, p.NamaOrtu, p.TelpOrtu, p.Email, a.Nama || '', TIPE[a.Tipe] || a.Tipe || '', a.Email || '', a.Telp || ''],
+      akhir: [p.Dibuat, linkDrive_(p.Foto)].concat(dokKey.map(function (k) { return linkDrive_(dok[k]); })) };
+  };
+  const pes = byId_(readSheet_('Peserta'));
+  let kolom, rows = [], official = [], kontingen = [];
+  if (e) {
+    kolom = ['No'].concat(dasar, ['Cabang olahraga', 'Nomor pertandingan', 'Kode nomor', 'Status pendaftaran', 'Status berkas', 'Status bayar', 'No. pengajuan', 'Waktu daftar', 'Catatan verifikator'], ujung);
+    const regs = readSheet_('Pendaftaran').filter(function (r) { return r.EventID === evId && (sertaTolak || r.Status !== 'ditolak'); });
+    const perAkun = {};
+    regs.forEach(function (r) {
+      const p = pes[r.PesertaID]; if (!p) return; const b = baris(p, e.TglMulai), g = pgs[r.PengajuanID] || {};
+      const ks = String(r.KategoriIDs || '').split(',').filter(Boolean).map(function (k) { return kat[k]; }).filter(Boolean);
+      const cb = {}; ks.forEach(function (k) { const c = cab[k.CaborID]; if (c) cb[c.Nama] = 1; });
+      rows.push([rows.length + 1].concat(b.awal, [Object.keys(cb).join(', '), ks.map(function (k) { return namaNomor_(k) + (k.Grup ? ' (' + k.Grup + ')' : ''); }).join('; '), ks.map(function (k) { return k.Kode; }).join('; '),
+        r.Status, g.StatusBerkas || '', g.StatusBayar || '', r.PengajuanID, r.Waktu, g.Catatan || r.Catatan || ''], b.akhir));
+      const ka = perAkun[r.AkunID] = perAkun[r.AkunID] || { atlet: 0, nomor: 0, sah: 0 }; ka.atlet++; ka.nomor += ks.length; if (r.Status === 'disetujui') ka.sah++;
+    });
+    const offAll = byId_(readSheet_('Official')), tg = readSheet_('Tagihan').filter(function (t) { return t.EventID === evId && t.Status !== 'Batal'; });
+    readSheet_('Pengajuan').filter(function (g) { return g.EventID === evId && (sertaTolak || g.Status !== 'ditolak'); }).forEach(function (g) {
+      const a = akun[g.AkunID] || {};
+      String(g.OfficialIDs || '').split(',').filter(Boolean).forEach(function (oid) { const o = offAll[oid]; if (o) official.push([official.length + 1, o.Nama, o.Jabatan, o.WA, a.Nama || '', TIPE[a.Tipe] || '', a.Wilayah || '', g.ID, g.Status, linkDrive_(o.Foto)]); });
+      const ka = perAkun[g.AkunID] || { atlet: 0, nomor: 0, sah: 0 }, t = tg.filter(function (x) { return x.PengajuanID === g.ID; });
+      kontingen.push([kontingen.length + 1, a.Nama || g.AkunID, TIPE[a.Tipe] || '', a.Wilayah || '', a.Email || '', a.Telp || '', g.ID, ka.atlet, ka.sah, ka.nomor, String(g.OfficialIDs || '').split(',').filter(Boolean).length,
+        g.StatusBerkas || '', g.StatusBayar || '', t.reduce(function (z, x) { return z + Number(x.Jumlah || 0); }, 0), t.map(function (x) { return x.Status; }).join(', ')]);
+    });
+  } else {
+    kolom = ['No'].concat(dasar, ['Kejuaraan diikuti', 'Jumlah kejuaraan'], ujung);
+    const ikut = {};
+    readSheet_('Pendaftaran').forEach(function (r) { if (r.Status === 'ditolak' && !sertaTolak) return; const n = (ev[r.EventID] || {}).Nama; if (n) (ikut[r.PesertaID] = ikut[r.PesertaID] || {})[n] = 1; });
+    readSheet_('Peserta').slice().sort(function (a, b) { return String(a.Nama).localeCompare(String(b.Nama)); }).forEach(function (p) {
+      const b = baris(p, ''), k = Object.keys(ikut[p.ID] || {});
+      rows.push([rows.length + 1].concat(b.awal, [k.join('; '), k.length], b.akhir));
+    });
+  }
+  catat_(ctx, 'Ekspor:' + (evId || 'semua'), rows.length + ' atlet');
+  return ok_({ judul: e ? e.Nama : 'Semua atlet', kode: e ? (e.Kode || e.ID) : 'SEMUA', kolom: kolom, atlet: rows,
+    kolomOfficial: ['No', 'Nama', 'Jabatan', 'No. WA', 'Kontingen', 'Jenis akun', 'Wilayah', 'No. pengajuan', 'Status pengajuan', 'Foto (tautan)'], official: official,
+    kolomKontingen: ['No', 'Kontingen', 'Jenis akun', 'Wilayah', 'Email', 'No. WA', 'No. pengajuan', 'Atlet didaftarkan', 'Atlet sah', 'Jumlah entri nomor', 'Official', 'Status berkas', 'Status bayar', 'Total tagihan (Rp)', 'Status tagihan'], kontingen: kontingen,
+    dibuat: nowStr_() });
+}
+
+// ════════════════════════════════════════════════════════
+// 6. SUSUNAN ACARA / BUKU ACARA — ganti semua baris satu event sekaligus
+// ════════════════════════════════════════════════════════
+function apiAcaraGanti_(ctx, d) {
+  const evId = String(d.eventId || ''); if (!byId_(readSheet_('Event'))[evId]) return fail_('Event tidak ditemukan.');
+  const kat = byId_(readSheet_('Kategori')), jam = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const baru = [], err = [];
+  (Array.isArray(d.rows) ? d.rows : []).slice(0, 600).forEach(function (r, i) {
+    const o = sanitRec_('Acara', r || {});
+    o.ID = /^ACR-[\w-]{4,40}$/.test(o.ID) ? o.ID : uid_('ACR'); o.EventID = evId; o.Urut = String(i + 1);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(o.Tanggal)) err.push('Baris ' + (i + 1) + ': tanggal belum diisi.');
+    if (o.Mulai && !jam.test(o.Mulai)) err.push('Baris ' + (i + 1) + ': jam mulai harus HH:MM.');
+    if (o.Selesai && !jam.test(o.Selesai)) err.push('Baris ' + (i + 1) + ': jam selesai harus HH:MM.');
+    if (!o.Kegiatan) err.push('Baris ' + (i + 1) + ': nama kegiatan kosong.');
+    if (o.KategoriID && !kat[o.KategoriID]) o.KategoriID = '';
+    o.Jenis = ['upacara', 'pertandingan', 'teknis', 'istirahat', 'lainnya'].indexOf(o.Jenis) >= 0 ? o.Jenis : 'lainnya';
+    o.Publik = o.Publik === 'FALSE' ? 'FALSE' : 'TRUE';
+    baru.push(o);
+  });
+  if (err.length) return fail_(err.slice(0, 5).join(' '));
+  const lain = readSheet_('Acara').filter(function (x) { return x.EventID !== evId; });
+  rewrite_('Acara', lain.concat(baru).map(function (o) { return SKEMA.Acara.map(function (h) { return o[h] === undefined ? '' : o[h]; }); }));
+  catat_(ctx, 'Acara:' + evId, baru.length + ' baris susunan acara');
+  return ok_({ rows: baru }, 'Susunan acara disimpan (' + baru.length + ' kegiatan).');
+}
+
+// ════════════════════════════════════════════════════════
+// 7. LYNK.ID — webhook pembayaran
+// Alamat webhook: <URL /exec>?lynk=<LYNK_TOKEN>. Apps Script tidak bisa membaca header HTTP,
+// jadi keaslian dijaga token rahasia di alamat (Script Properties) + pencocokan nominal & tagihan.
+// ════════════════════════════════════════════════════════
+function lynkToken_(baru) {
+  let t = prop_('LYNK_TOKEN');
+  if (!t || baru) { t = acak_(40, 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'); setProp_('LYNK_TOKEN', t); }
+  return t;
+}
+function lynkUrl_() { let u = ''; try { u = ScriptApp.getService().getUrl() || ''; } catch (e) {} return u ? u + '?lynk=' + lynkToken_() : ''; }
+/** Ratakan objek bertingkat → { 'a.b.c': nilai } dan cari nilai pertama dari daftar nama kunci (tanpa peka huruf). */
+function ratakan_(o, awal, out, d) {
+  out = out || {}; d = d || 0; if (d > 6 || o === null || o === undefined) return out;
+  if (typeof o !== 'object') { out[awal || '_'] = o; return out; }
+  Object.keys(o).slice(0, 200).forEach(function (k) { ratakan_(o[k], awal ? awal + '.' + k : k, out, d + 1); });
+  return out;
+}
+function ambil_(flat, nama, utama) {
+  const ks = Object.keys(flat).sort(function (a, b) { return utama ? (utama.test(b) - utama.test(a)) : 0; });
+  for (let i = 0; i < nama.length; i++) {
+    const n = nama[i].toLowerCase();
+    const k = ks.filter(function (x) { const ujung = x.split('.').pop().toLowerCase(); return ujung === n; })[0];
+    if (k !== undefined && flat[k] !== '' && flat[k] !== null) return flat[k];
+  }
+  return '';
+}
+function angka_(v) { if (typeof v === 'number') return v; const s = String(v || '').replace(/[^\d,.-]/g, ''); const t = s.replace(/[.,](?=\d{3}(\D|$))/g, '').replace(',', '.'); const n = Number(t); return isNaN(n) ? 0 : n; }
+function lynkUrai_(raw) {
+  let o = {}; try { o = JSON.parse(raw); } catch (e) { raw.split('&').forEach(function (kv) { const p = kv.split('='); if (p[0]) o[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); }); }
+  const f = ratakan_(o);
+  const ev = String(ambil_(f, ['event', 'event_type', 'type']) || ''), st = String(ambil_(f, ['message_action', 'status', 'payment_status', 'transaction_status']) || '');
+  const items = Object.keys(f).filter(function (k) { return /(^|\.)items?\.\d+\.(title|name|product_name)$/i.test(k); }).map(function (k) { return String(f[k]); });
+  return { ev: ev, st: st,
+    ref: String(ambil_(f, ['refId', 'ref_id', 'reference', 'order_id', 'orderId', 'invoice', 'transaction_id', 'id']) || ''),
+    msg: String(ambil_(f, ['message_id', 'messageId']) || ''),
+    email: String(ambil_(f, ['email', 'customer_email', 'buyer_email'], /customer|buyer|pembeli/i) || '').trim().toLowerCase(),
+    telp: String(ambil_(f, ['phone', 'phone_number', 'customer_phone', 'whatsapp', 'no_hp'], /customer|buyer|pembeli/i) || ''),
+    nama: String(ambil_(f, ['name', 'customer_name', 'buyer_name', 'full_name'], /customer|buyer|pembeli/i) || ''),
+    jumlah: angka_(ambil_(f, ['grandTotal', 'grand_total', 'total', 'amount', 'total_price', 'price'], /total/i)),
+    produk: items.join(', ') || String(ambil_(f, ['product_name', 'title']) || '') };
+}
+function lynkSukses_(u) {
+  const s = (u.ev + ' ' + u.st).toLowerCase();
+  if (/fail|gagal|cancel|batal|expire|refund|pending|unpaid/.test(s)) return false;
+  return /payment|paid|success|sukses|settle|complete|lunas|received/.test(s) || (!u.ev && !u.st);
+}
+/** Cari tagihan: (1) kode/ID tagihan atau pengajuan tertulis di payload; (2) email akun + nominal. */
+function lynkCocok_(u, raw) {
+  if (!(u.jumlah > 0)) return { tg: [], alasan: 'Nominal pembayaran tidak terbaca dari notifikasi Lynk.id.' };
+  const aktif = readSheet_('Tagihan').filter(function (t) { return TG_AKTIF.indexOf(t.Status) >= 0; });
+  const teks = String(raw || '').toUpperCase();
+  let hit = aktif.filter(function (t) { return (t.KodeTagihan && teks.indexOf(String(t.KodeTagihan).toUpperCase()) >= 0) || teks.indexOf(String(t.ID).toUpperCase()) >= 0 || (t.PengajuanID && teks.indexOf(String(t.PengajuanID).toUpperCase()) >= 0); });
+  if (hit.length) { const s = hit[0].SubjekID; hit = hit.filter(function (t) { return t.SubjekID === s; }); }
+  if (!hit.length && u.email) {
+    const a = readSheet_('Akun').filter(function (x) { return String(x.Email).toLowerCase() === u.email; })[0];
+    if (a) {
+      const milik = aktif.filter(function (t) { return t.SubjekID === a.ID; }).sort(function (x, y) { return String(x.JatuhTempo).localeCompare(String(y.JatuhTempo)); });
+      const satu = milik.filter(function (t) { return Number(t.Jumlah) === u.jumlah; });
+      if (satu.length) hit = [satu[0]];
+      else if (milik.length && milik.reduce(function (z, t) { return z + Number(t.Jumlah || 0); }, 0) <= u.jumlah) hit = milik;
+    }
+  }
+  if (!hit.length) return { tg: [], alasan: 'Tidak ada tagihan aktif yang cocok (kode tagihan / email akun + nominal).' };
+  const tot = hit.reduce(function (z, t) { return z + Number(t.Jumlah || 0); }, 0);
+  if (u.jumlah && u.jumlah < tot) return { tg: [], alasan: 'Nominal Rp ' + u.jumlah.toLocaleString('id-ID') + ' kurang dari total tagihan Rp ' + tot.toLocaleString('id-ID') + '.' };
+  return { tg: hit, alasan: '' };
+}
+/** Catat pembayaran Lynk ke tagihan; mode 'otomatis' langsung lunas + kwitansi, 'verifikasi' masuk antrean bendahara. */
+function lynkTerapkan_(row, tg, oleh) {
+  if (tg.some(function (t) { return TG_AKTIF.indexOf(t.Status) < 0; })) return fail_('Ada tagihan yang sudah dibayar / menunggu verifikasi.');
+  if (readSheet_('Pembayaran').some(function (p) { return p.Status === 'Menunggu' && tg.some(function (t) { return t.ID === p.TagihanID; }); })) return fail_('Masih ada bukti yang menunggu verifikasi untuk tagihan ini.');
+  const total = tg.reduce(function (z, t) { return z + Number(t.Jumlah || 0); }, 0), jumlah = Number(row.Jumlah || 0) || total, lebih = Math.max(0, jumlah - total);
+  tg.sort(function (a, b) { return String(a.JatuhTempo).localeCompare(String(b.JatuhTempo)); });
+  const grup = uid_('PBY'), now = nowStr_(), akunId = tg[0].SubjekID;
+  const rows = tg.map(function (t, i) {
+    const last = i === tg.length - 1;
+    return { ID: i ? uid_('PBY') : grup, TagihanID: t.ID, SubjekID: akunId, Jumlah: String(Number(t.Jumlah) + (last ? lebih : 0)), Metode: 'Lynk.id', NoReferensi: clean_(row.RefID, 60), BuktiID: '', Status: 'Menunggu', TanggalBayar: now, VerifiedBy: '', VerifiedAt: '',
+      Catatan: 'Lynk.id ' + clean_(row.RefID, 40) + (last && lebih > 0 ? ' • kelebihan Rp ' + lebih.toLocaleString('id-ID') : ''), GrupBayar: grup, NoKwitansi: '' };
+  });
+  upsertRows_('Pembayaran', rows);
+  tg.forEach(function (t) { t.Status = 'Menunggu Verifikasi'; }); upsertRows_('Tagihan', tg);
+  const pgIds = {}; tg.forEach(function (t) { if (t.PengajuanID) pgIds[t.PengajuanID] = 1; });
+  const pgs = readSheet_('Pengajuan').filter(function (g) { return pgIds[g.ID]; }); pgs.forEach(function (g) { g.StatusBayar = 'menunggu'; });
+  if (pgs.length) upsertRows_('Pengajuan', pgs);
+  row.TagihanIDs = tg.map(function (t) { return t.ID; }).join(','); row.GrupBayar = grup;
+  if ((settingsMap_().lynk_mode || 'otomatis') === 'otomatis') {
+    const r = apiBayarVerify_({ me: { email: oleh || 'Lynk.id' }, log: null }, { grup: grup, aksi: 'terima' });
+    row.Status = r.success ? 'lunas' : 'menunggu'; row.Catatan = r.success ? 'Lunas otomatis • ' + r.data.noKwitansi : 'Gagal verifikasi otomatis: ' + r.message;
+  } else { row.Status = 'menunggu'; row.Catatan = 'Masuk antrean verifikasi bendahara'; }
+  return ok_({ grup: grup });
+}
+/** Inti pemrosesan satu notifikasi (dipakai webhook & tombol "Kirim uji"). */
+function lynkProses_(raw, uji) {
+  const u = lynkUrai_(raw), ada = u.ref ? readSheet_('Lynk').filter(function (x) { return x.RefID === u.ref && x.Status !== 'uji'; })[0] : null;
+  if (ada && !uji) return { status: ada.Status, id: ada.ID, ulang: true };
+  const row = { ID: uid_('LYN'), Waktu: nowStr_(), RefID: u.ref, Email: u.email, Telp: u.telp, Nama: clean_(u.nama, 100), Jumlah: String(u.jumlah || 0), Produk: clean_(u.produk, 200), Status: '', TagihanIDs: '', GrupBayar: '', Catatan: '', Raw: String(raw).slice(0, 8000) };
+  if (uji) { const c = lynkCocok_(u, raw); row.Status = 'uji'; row.Catatan = c.tg.length ? 'UJI: akan cocok ke ' + c.tg.map(function (t) { return t.ID; }).join(', ') : 'UJI: ' + c.alasan; }
+  else if (!lynkSukses_(u)) { row.Status = 'diabaikan'; row.Catatan = 'Bukan notifikasi pembayaran berhasil (' + (u.ev || '-') + ' / ' + (u.st || '-') + ').'; }
+  else {
+    const c = lynkCocok_(u, raw);
+    if (!c.tg.length) { row.Status = 'tak_cocok'; row.Catatan = c.alasan; }
+    else { const r = lynkTerapkan_(row, c.tg, 'Lynk.id'); if (!r.success) { row.Status = 'tak_cocok'; row.Catatan = r.message; } }
+  }
+  upsertRows_('Lynk', [row]);
+  if (row.Status === 'tak_cocok') { const n = settingsMap_().email_notifikasi; if (n) enqueueMail_(n, 'Pembayaran Lynk.id perlu dicocokkan', emailHtml_('Pembayaran Lynk.id belum cocok', '<p>Pembayaran <b>Rp ' + Number(row.Jumlah).toLocaleString('id-ID') + '</b> dari <b>' + esc_(row.Nama || row.Email) + '</b> (ref ' + esc_(row.RefID) + ') belum cocok dengan tagihan.</p><p>Alasan: ' + esc_(row.Catatan) + '</p><p>Buka panel admin → Keuangan & Tagihan → Lynk.id untuk mencocokkan manual.</p>')); }
+  return { status: row.Status, id: row.ID };
+}
+/** Dipanggil dari doPost bila URL berisi ?lynk=… */
+function lynkWebhook_(e) {
+  const t0 = Date.now(); _IN_WEB = true; _NQ = 0; _VER_BUMPED = false; _RAW = {}; _WT = {}; _MEMO = {}; _TOUCH = {};
+  try {
+    const tok = String((e.parameter || {}).lynk || ''), benar = prop_('LYNK_TOKEN');
+    if (!benar || !samaAman_(tok, benar)) { Utilities.sleep(300); return kirimJson_(fail_('Token webhook tidak valid.'), t0, 'lynk'); }
+    if (settingsMap_().lynk_aktif !== 'TRUE') return kirimJson_(ok_({ status: 'nonaktif' }, 'Integrasi Lynk.id sedang nonaktif.'), t0, 'lynk');
+    const raw = String((e.postData && e.postData.contents) || '');
+    if (!raw) return kirimJson_(ok_({ status: 'kosong' }, 'OK'), t0, 'lynk');
+    const lock = kunciScript_(); lock.waitLock(25000);
+    let h; try { h = lynkProses_(raw, false); if (h.status === 'lunas' || h.status === 'menunggu') bumpVer_(); } finally { lock.releaseLock(); }
+    tulisTertunda_(); try { kirimAntrean_(3); } catch (x) {}
+    return kirimJson_(ok_(h, 'Diterima.'), t0, 'lynk');
+  } catch (err) { console.error('lynk: ' + err.message); return kirimJson_(fail_(pesanAman_(err)), t0, 'lynk'); }
+  finally { _IN_WEB = false; }
+}
+function apiLynkList_(ctx) {
+  const rows = readTail_('Lynk', 300).reverse().map(function (r) { const o = Object.assign({}, r); o.Raw = String(r.Raw || '').slice(0, 1500); return o; });
+  const sm = settingsMap_(), o = { rows: rows, aktif: sm.lynk_aktif === 'TRUE', mode: sm.lynk_mode || 'otomatis', url: sm.lynk_url || '', info: sm.lynk_info || '' };
+  if (ctx.me.role === 'super') { o.webhook = lynkUrl_(); o.adaToken = !!prop_('LYNK_TOKEN'); }
+  return ok_(o);
+}
+function apiLynkAtur_(ctx, d) {
+  const set = {};
+  if (d.aktif !== undefined) set.lynk_aktif = d.aktif ? 'TRUE' : 'FALSE';
+  if (d.mode !== undefined) set.lynk_mode = d.mode === 'verifikasi' ? 'verifikasi' : 'otomatis';
+  if (d.url !== undefined) { const u = clean_(d.url, 300); if (u && !/^https:\/\/(www\.)?lynk\.id\//i.test(u)) return fail_('Alamat harus berupa tautan https://lynk.id/…'); set.lynk_url = u; }
+  if (d.info !== undefined) set.lynk_info = cleanMulti_(d.info, 1000);
+  const sm = settingsMap_(), rows = []; Object.keys(set).forEach(function (k) { sm[k] = set[k]; });
+  Object.keys(sm).forEach(function (k) { rows.push([k, sm[k]]); }); rewrite_('Pengaturan', rows);
+  if (d.tokenBaru) lynkToken_(true); else lynkToken_(false);
+  catat_(ctx, 'Lynk.id', Object.keys(set).join(', ') + (d.tokenBaru ? ' • token webhook diganti' : ''));
+  return apiLynkList_(ctx);
+}
+function apiLynkCocokManual_(ctx, d) {
+  const row = readSheet_('Lynk').filter(function (x) { return x.ID === d.id; })[0]; if (!row) return fail_('Data Lynk.id tidak ditemukan.');
+  if (d.abaikan) { row.Status = 'diabaikan'; row.Catatan = 'Diabaikan oleh ' + ctx.me.email; upsertRows_('Lynk', [row]); catat_(ctx, 'Lynk:' + row.ID, 'abaikan'); return ok_({ rec: row }, 'Ditandai diabaikan.'); }
+  if (['tak_cocok', 'diabaikan'].indexOf(row.Status) < 0) return fail_('Pembayaran ini sudah diproses.');
+  const ids = (d.tagihanIds || []).map(String), tg = readSheet_('Tagihan').filter(function (t) { return ids.indexOf(t.ID) >= 0; });
+  if (!tg.length || tg.length !== ids.length) return fail_('Pilih tagihan yang dibayar.');
+  if (tg.some(function (t) { return t.SubjekID !== tg[0].SubjekID; })) return fail_('Tagihan harus milik akun yang sama.');
+  const r = lynkTerapkan_(row, tg, ctx.me.email); if (!r.success) return r;
+  row.Catatan = (row.Catatan || '') + ' • dicocokkan manual oleh ' + ctx.me.email; upsertRows_('Lynk', [row]);
+  catat_(ctx, 'Lynk:' + row.ID, 'cocok manual → ' + ids.join(','));
+  return ok_({ rec: row }, row.Status === 'lunas' ? 'Pembayaran dicocokkan & tagihan lunas.' : 'Pembayaran dicocokkan, menunggu verifikasi bendahara.');
+}
+function apiLynkUji_(ctx, d) {
+  const contoh = { event: 'payment.received', data: { message_action: 'SUCCESS', message_id: 'UJI-' + Date.now(), message_data: { refId: 'UJI-' + acak_(6), totals: { grandTotal: Number(d.jumlah || 0) }, customer: { name: 'Uji Coba', email: String(d.email || ''), phone: '081200000000' }, items: [{ title: 'Pendaftaran ' + (d.kode || '') }] } } };
+  const h = lynkProses_(JSON.stringify(contoh), true);
+  const row = readSheet_('Lynk').filter(function (x) { return x.ID === h.id; })[0];
+  return ok_({ rec: row }, row ? row.Catatan : 'Uji selesai.');
+}
+
+// ════════════════════════════════════════════════════════
+// 9. DASHBOARD PENYIMPANAN
+// ════════════════════════════════════════════════════════
+function ukuranDrive_() {
+  const c = CacheService.getScriptCache(), hit = c.get('ukuran_drive'); if (hit) return JSON.parse(hit);
+  const o = { folder: [], terpakai: 0, batas: 0, dipotong: false };
+  try { o.terpakai = DriveApp.getStorageUsed(); o.batas = DriveApp.getStorageLimit(); } catch (e) {}
+  const t0 = Date.now(), NAMA = { FOTO: 'Foto profil', DOKUMEN: 'Dokumen atlet', DOKUMENTASI: 'Dokumentasi', BUKTI: 'Bukti pembayaran', SERTIFIKAT: 'Sertifikat & template', UNDUHAN: 'Pusat unduhan', BACKUP: 'Cadangan' };
+  Object.keys(NAMA).forEach(function (k) {
+    const id = prop_('FOLDER_' + k); if (!id) return;
+    let n = 0, b = 0;
+    try { const it = DriveApp.getFolderById(id).getFiles(); while (it.hasNext()) { if (n >= 4000 || Date.now() - t0 > 20000) { o.dipotong = true; break; } b += it.next().getSize(); n++; } } catch (e) {}
+    o.folder.push({ nama: NAMA[k], berkas: n, byte: b });
+  });
+  c.put('ukuran_drive', JSON.stringify(o), 1800);
+  return o;
+}
+function apiPenyimpanan_(ctx, d) {
+  if (d.segarkan) CacheService.getScriptCache().remove('ukuran_drive');
+  const sm = settingsMap_(), o = { mode: dbMode_(), batasDbMb: Number(sm.sb_batas_mb || 500), batasStorageMb: 1024, supabase: null, sheets: null, drive: null };
+  if (prop_('SUPABASE_URL') && prop_('SUPABASE_SERVICE_KEY')) {
+    try { o.supabase = SUPA.rpc('gas_ukuran', {}); }
+    catch (e) { o.supabase = { galat: /gas_ukuran|PGRST202|does not exist/i.test(e.message) ? 'Fungsi gas_ukuran belum ada. Jalankan ulang SETUP_SUPABASE.sql v5.2 di SQL Editor.' : pesanAman_(e) }; }
+  }
+  try {
+    const ss = ss_(), lembar = ss.getSheets().map(function (sh) { return { nama: sh.getName(), baris: Math.max(0, sh.getLastRow() - 1), sel: sh.getMaxRows() * sh.getMaxColumns() }; });
+    o.sheets = { lembar: lembar.sort(function (a, b) { return b.sel - a.sel; }), sel: lembar.reduce(function (z, x) { return z + x.sel; }, 0), batas: 10000000 };
+  } catch (e) { o.sheets = { galat: pesanAman_(e) }; }
+  try { o.drive = ukuranDrive_(); } catch (e) { o.drive = { galat: pesanAman_(e) }; }
+  return ok_(o);
+}
+
+// ════════════════════════════════════════════════════════
+// v5.2.1 — PENGAJUAN PENAMBAHAN / PERUBAHAN BIODATA (akun sekolah, dojo, mandiri)
+// Atlet yang sudah disahkan terkunci; perubahan diajukan → diperiksa Super Admin / Verifikator.
+// ════════════════════════════════════════════════════════
+const UBAH_KOLOM = ['Nama', 'NIK', 'NISN', 'TempatLahir', 'TglLahir', 'JK', 'Tingkat', 'Kelas', 'SekolahNama', 'Wilayah', 'DojoNama', 'Sabuk', 'NIKKenshi', 'Berat', 'Telp', 'NamaOrtu', 'TelpOrtu', 'Email', 'Foto'];
+function atletTerkunci_(pid) { return readSheet_('Pendaftaran').some(function (r) { return r.PesertaID === pid && r.Status === 'disetujui'; }); }
+function jsonAman_(s, def) { try { const v = JSON.parse(s || ''); return v && typeof v === 'object' ? v : def; } catch (e) { return def; } }
+/** Semua fileId baru di pengajuan (agar Verifikator bisa membuka berkasnya). */
+function ubahBerkas_() {
+  const o = [];
+  readSheet_('UbahData').forEach(function (u) { const d = jsonAman_(u.Data, {}).diff || {}; Object.keys(d).forEach(function (k) { if ((k === 'Foto' || /^Dok\./.test(k)) && d[k][1]) o.push(d[k][1]); }); });
+  return o;
+}
+function akUbahAjukan_(akun, d) {
+  const semua = readSheet_('Peserta'), lama = semua.filter(function (p) { return p.ID === d.pesertaId && p.AkunID === akun.ID; })[0];
+  if (!lama) return fail_('Data atlet tidak ditemukan.');
+  if (!atletTerkunci_(lama.ID)) return fail_('Atlet ini belum disahkan — ubah langsung lewat tombol "Ubah / berkas".');
+  if (readSheet_('UbahData').some(function (u) { return u.PesertaID === lama.ID && u.Status === 'menunggu'; })) return fail_('Masih ada pengajuan perubahan untuk atlet ini yang menunggu pemeriksaan panitia.');
+  const alasan = cleanMulti_(d.alasan, 500); if (alasan.length < 5) return fail_('Tuliskan alasan / keterangan perubahan.');
+  if (!rateLimit_('ubah_' + akun.ID, 20, 3600)) return fail_('Terlalu banyak pengajuan. Coba lagi nanti.');
+  const masuk = Object.assign({}, d.data || {}, { ID: lama.ID });
+  const r = akAtletSave_(akun, masuk, { hanyaBangun: true }); if (!r.success) return r;
+  const baru = r.data.rec, diff = {};
+  UBAH_KOLOM.forEach(function (k) { const a = String(lama[k] || ''), b = String(baru[k] || ''); if (a !== b) diff[k] = [a, b]; });
+  const dl = jsonAman_(lama.Dok, {}), db = jsonAman_(baru.Dok, {});
+  Object.keys(DOK_DEF).forEach(function (k) { if (k === 'foto') return; const a = dl[k] || '', b = db[k] || ''; if (a !== b && b) diff['Dok.' + k] = [a, b]; });
+  const kunci = Object.keys(diff); if (!kunci.length) return fail_('Tidak ada data yang berubah.');
+  const kosong = kunci.filter(function (k) { return !diff[k][0]; }).length;
+  const jenis = kosong === kunci.length ? 'tambah' : kosong ? 'campuran' : 'ubah';
+  const row = { ID: uid_('UBH'), AkunID: akun.ID, PesertaID: lama.ID, Jenis: jenis, Data: JSON.stringify({ diff: diff }), Alasan: alasan, Status: 'menunggu', Waktu: nowStr_(), DiperiksaOleh: '', DiperiksaPada: '', Catatan: '' };
+  upsertRows_('UbahData', [row]);
+  const n = settingsMap_().email_notifikasi;
+  if (n) enqueueMail_(n, 'Pengajuan ' + (jenis === 'tambah' ? 'penambahan' : 'perubahan') + ' biodata — ' + lama.Nama, emailHtml_('Pengajuan biodata baru', '<p><b>' + esc_(akun.Nama) + '</b> mengajukan ' + (jenis === 'tambah' ? 'penambahan' : 'perubahan') + ' biodata atlet <b>' + esc_(lama.Nama) + '</b> (' + kunci.length + ' isian).</p><p>Alasan: ' + esc_(alasan) + '</p><p>Periksa di panel admin → <b>Perubahan Biodata</b>.</p>'));
+  bumpVer_();
+  return ok_({ rec: row }, 'Pengajuan terkirim (' + kunci.length + ' isian). Panitia akan memeriksa; data berubah setelah disetujui.');
+}
+function akUbahBatal_(akun, d) {
+  const u = readSheet_('UbahData').filter(function (x) { return x.ID === d.id && x.AkunID === akun.ID; })[0];
+  if (!u) return fail_('Pengajuan tidak ditemukan.'); if (u.Status !== 'menunggu') return fail_('Pengajuan sudah diperiksa.');
+  u.Status = 'batal'; u.DiperiksaPada = nowStr_(); upsertRows_('UbahData', [u]); bumpVer_();
+  return ok_({ rec: u }, 'Pengajuan dibatalkan.');
+}
+function apiUbahStatus_(ctx, d) {
+  const u = readSheet_('UbahData').filter(function (x) { return x.ID === d.id; })[0];
+  if (!u) return fail_('Pengajuan tidak ditemukan.'); if (u.Status !== 'menunggu') return fail_('Pengajuan sudah diperiksa (' + u.Status + ').');
+  const cat = clean_(d.catatan, 300), akun = byId_(readSheet_('Akun'))[u.AkunID] || {}, semua = readSheet_('Peserta'), p = semua.filter(function (x) { return x.ID === u.PesertaID; })[0];
+  if (!p) return fail_('Data atlet sudah tidak ada.');
+  if (d.aksi === 'tolak') {
+    if (!cat) return fail_('Tuliskan alasan penolakan.');
+    u.Status = 'ditolak';
+  } else {
+    const diff = jsonAman_(u.Data, {}).diff || {}, dok = jsonAman_(p.Dok, {});
+    Object.keys(diff).forEach(function (k) { const v = diff[k][1]; if (/^Dok\./.test(k)) dok[k.slice(4)] = v; else if (UBAH_KOLOM.indexOf(k) >= 0) p[k] = v; });
+    p.Dok = JSON.stringify(dok); if (diff.NIKKenshi) p.NoKTA = p.NIKKenshi;
+    const bentrok = semua.filter(function (x) { return x.ID !== p.ID && ((diff.NIK && x.NIK === p.NIK) || (diff.NISN && x.NISN === p.NISN)); })[0];
+    if (bentrok) return fail_('Tidak bisa disetujui: NIK/NISN baru sudah dipakai atlet lain (' + bentrok.Nama + ').');
+    if (diff.SekolahNama || diff.Wilayah) p.SekolahID = cariAtauBuat_('Sekolah', 'SKL', p.SekolahNama, p.Wilayah);
+    if (diff.DojoNama) p.DojoID = p.DojoNama ? cariAtauBuat_('Dojo', 'DJO', p.DojoNama, '') : '';
+    upsertRows_('Peserta', [p]);
+    const evs = {}; readSheet_('Pendaftaran').forEach(function (r) { if (r.PesertaID === p.ID && r.Status === 'disetujui') evs[r.EventID] = 1; });
+    Object.keys(evs).forEach(function (e) { try { syncIdCards_(e, ctx.me.email); } catch (x) { console.warn('ID card: ' + x.message); } });
+    u.Status = 'disetujui';
+  }
+  u.DiperiksaOleh = ctx.me.email; u.DiperiksaPada = nowStr_(); u.Catatan = cat;
+  upsertRows_('UbahData', [u]);
+  if (akun.Email) enqueueMail_(akun.Email, 'Pengajuan biodata ' + (u.Status === 'disetujui' ? 'disetujui' : 'ditolak') + ' — ' + p.Nama, emailHtml_(u.Status === 'disetujui' ? 'Perubahan biodata disetujui' : 'Pengajuan biodata ditolak',
+    '<p>Halo <b>' + esc_(akun.Nama) + '</b>, pengajuan ' + (u.Jenis === 'tambah' ? 'penambahan' : 'perubahan') + ' biodata atlet <b>' + esc_(p.Nama) + '</b> ' + (u.Status === 'disetujui' ? '<b style="color:#166534">disetujui</b> dan data sudah diperbarui.' : '<b style="color:#991B1B">ditolak</b>.') + '</p>' + (cat ? '<p>Catatan panitia: ' + esc_(cat) + '</p>' : '')));
+  try { kirimAntrean_(2); } catch (e) {}
+  catat_(ctx, 'UbahData:' + u.ID, u.Status + ' • ' + p.Nama + (cat ? ' • ' + cat : ''));
+  return ok_({ rec: u, peserta: p }, u.Status === 'disetujui' ? 'Disetujui — biodata ' + p.Nama + ' diperbarui.' : 'Pengajuan ditolak.');
+}
+
+// ════════════════════════════════════════════════════════
+// 8. ATURAN TIM (v5.2.3) — berpasangan / beregu / permainan
+// Semua anggota tim wajib dari 1 sekolah yang sama dan 1 kelompok umur yang sama,
+// kecuali nomor bertanda MixKelompok = TRUE (boleh campur kelompok umur).
+// Berlaku untuk akun sekolah, klub/dojo, maupun mandiri.
+// ════════════════════════════════════════════════════════
+const KELOMPOK_KELAS_DEFAULT = '1-2,3-4,5-6,7-9,10-12';
+
+/** Daftar rentang kelas sekolah yang dianggap 1 kelompok umur. Pengaturan: kelompok_kelas, mis. "1-2,3-4,5-6,7-9,10-12". */
+function kelompokKelasList_() {
+  const out = [];
+  String(settingsMap_().kelompok_kelas || KELOMPOK_KELAS_DEFAULT).split(',').forEach(function (x) {
+    const m = /^\s*(\d{1,2})\s*(?:-|–)\s*(\d{1,2})\s*$/.exec(x) || /^\s*(\d{1,2})\s*$/.exec(x);
+    if (m) { const a = Number(m[1]), b = Number(m[2] || m[1]); out.push({ a: Math.min(a, b), b: Math.max(a, b), t: a === b ? 'Kelas ' + a : 'Kelas ' + Math.min(a, b) + '–' + Math.max(a, b) }); }
+  });
+  return out;
+}
+/** Label kelompok umur dari kelas sekolah ('' bila kelas kosong / di luar daftar). */
+function kelompokUmur_(kelas) {
+  const n = Number(kelas || 0); if (!(n > 0)) return '';
+  const g = kelompokKelasList_().filter(function (r) { return n >= r.a && n <= r.b; })[0];
+  return g ? g.t : 'Kelas ' + n;
+}
+/** Kunci sekolah untuk membandingkan anggota tim (ID bila ada, kalau tidak nama yang dinormalkan). */
+function kunciSekolah_(p) { return p.SekolahID ? 'id:' + p.SekolahID : 'nm:' + normNama_(p.SekolahNama); }
+function namaSekolah_(p) { return clean_(p.SekolahNama, 120) || p.SekolahID || 'tanpa sekolah'; }
+function nomorMix_(k) { return String(k.MixKelompok || '').toUpperCase() === 'TRUE'; }
+
+/** Periksa satu tim (daftar peserta) terhadap nomor k. Mengembalikan daftar pesan galat. */
+function cekAnggotaTim_(k, anggota, labelTim) {
+  const errs = [], tag = '"' + k.Nama + '"' + (labelTim ? ' tim ' + labelTim : '');
+  const sek = {}; anggota.forEach(function (p) { (sek[kunciSekolah_(p)] = sek[kunciSekolah_(p)] || { n: namaSekolah_(p), l: [] }).l.push(p.Nama); });
+  const ks = Object.keys(sek);
+  if (ks.some(function (x) { return x === 'nm:'; })) errs.push(tag + ': nama sekolah anggota belum diisi di data atlet.');
+  else if (ks.length > 1) errs.push(tag + ': semua anggota harus dari 1 sekolah yang sama (ditemukan ' + ks.map(function (x) { return sek[x].n + ' — ' + sek[x].l.join(', '); }).join('; ') + ').');
+  if (!nomorMix_(k)) {
+    const kel = {}; anggota.forEach(function (p) { const g = kelompokUmur_(p.Kelas) || 'tanpa kelas'; (kel[g] = kel[g] || []).push(p.Nama); });
+    const kg = Object.keys(kel);
+    if (kg.length > 1) errs.push(tag + ': semua anggota harus dari kelompok umur yang sama (ditemukan ' + kg.map(function (g) { return g + ' — ' + kel[g].join(', '); }).join('; ') + '). Nomor ini bukan nomor mix kelompok.');
+  }
+  return errs;
+}
+
+/**
+ * Akun mandiri hanya punya 1 atlet; anggota lain ditulis terstruktur: [{ nama, kelas }].
+ * Sekolah anggota lain dinyatakan sama dengan sekolah atlet (pernyataan wajib, dicek panitia).
+ * Mengembalikan { errs: [], label: 'Luar [sekolah]: Nama (Kelas 8); …' }.
+ */
+function cekAnggotaLuar_(k, p, luar, setuju) {
+  const errs = [], tag = '"' + k.Nama + '"', sizes = ukuranTim_(k);
+  if (!Array.isArray(luar)) return { errs: [tag + ': format anggota tim sudah berubah — muat ulang halaman (Ctrl+Shift+R) lalu isi anggota tim lagi.'], label: '' };
+  const lain = luar.map(function (x) { return { nama: clean_(x && x.nama, 80), kelas: Number(x && x.kelas) || 0 }; }).filter(function (x) { return x.nama || x.kelas; });
+  if (sizes.indexOf(lain.length + 1) < 0) errs.push(tag + ': tim harus berisi ' + teksUkuran_(sizes) + ' atlet (termasuk atlet ini); anggota lain yang diisi baru ' + lain.length + '.');
+  lain.forEach(function (x, i) {
+    if (x.nama.length < 3) errs.push(tag + ': nama anggota ke-' + (i + 2) + ' belum diisi.');
+    if (!(x.kelas >= 1 && x.kelas <= 12)) errs.push(tag + ': kelas anggota "' + (x.nama || i + 2) + '" harus 1–12.');
+    else {
+      if (x.kelas < Number(k.KelasMin || 0) || x.kelas > Number(k.KelasMax || 99)) errs.push(tag + ': "' + x.nama + '" kelas ' + x.kelas + ' di luar kelompok nomor (kelas ' + (k.KelasMin || 1) + '–' + (k.KelasMax || 12) + ').');
+      if (!nomorMix_(k) && kelompokUmur_(x.kelas) !== kelompokUmur_(p.Kelas)) errs.push(tag + ': "' + x.nama + '" (' + kelompokUmur_(x.kelas) + ') beda kelompok umur dengan ' + p.Nama + ' (' + (kelompokUmur_(p.Kelas) || 'tanpa kelas') + '). Nomor ini bukan nomor mix kelompok.');
+    }
+  });
+  if (!setuju) errs.push(tag + ': centang pernyataan bahwa semua anggota tim berasal dari sekolah yang sama (' + namaSekolah_(p) + ').');
+  return { errs: errs, label: 'Luar [' + namaSekolah_(p) + ']: ' + lain.map(function (x) { return x.nama + ' (Kls ' + x.kelas + ')'; }).join('; ') };
+}

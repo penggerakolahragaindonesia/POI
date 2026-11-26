@@ -1,0 +1,372 @@
+# Panduan Update v5.1 → v5.2.4 — Penggerak Olahraga Indonesia
+
+Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
+Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
+
+---
+
+## A. Apa yang baru
+
+| # | Fitur | Letak di panel admin |
+|---|-------|----------------------|
+| 1 | **Ekspor biodata ke Excel** — semua atlet, atau per kejuaraan (lembar Atlet, Official, Kontingen, Info) | **Ekspor Biodata (Excel)** — Super Admin & Verifikator |
+| 2 | **No. HP atlet, nama & No. HP orang tua/wali** — wajib isi minimal satu nomor | Form atlet (akun peserta) & Data Master |
+| 3 | **NISN wajib** 10 digit (juga di impor Excel) | Form atlet, impor Excel, Data Master |
+| 4 | **Template sertifikat per kejuaraan** — unggah desain, seret letak nama/predikat/QR | **Template Sertifikat** — Super Admin |
+| 5 | **Foto ID card**: mode *Utuh* (tanpa potong) atau *Fokus wajah*, plus atur posisi per kartu | **ID Card** → kotak "Foto di kartu" & Pratinjau → **Atur posisi foto** |
+| 6 | **Susunan & Buku Acara** — rundown otomatis dari nomor & jumlah peserta, cek bentrok arena, cetak buku acara, tampil di halaman event | **Susunan & Buku Acara** — Super Admin & Operator |
+| 7 | **Pembayaran Lynk.id** — webhook otomatis menandai tagihan lunas + kwitansi | **Pembayaran Lynk.id** — Super Admin & Keuangan |
+| 8 | **Logo & Identitas** — pustaka logo, pilih logo untuk ID card, sertifikat, invoice/kwitansi, buku acara (bisa berbeda per kejuaraan) | **Logo & Identitas** — Super Admin |
+| 9 | **Dashboard penyimpanan** — database Supabase, Google Drive, sel spreadsheet | **Penyimpanan** — Super Admin |
+
+Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
+
+---
+
+## B. Sebelum mulai
+
+1. **Cadangkan**: panel admin → **Pengaturan → Pemeliharaan → Cadangkan database**.
+2. Siapkan berkas v5.2 (dari zip): folder `backend/`, `frontend/`, `supabase/SETUP_SUPABASE.sql`.
+3. Lakukan saat sepi pendaftar (mis. malam hari).
+
+---
+
+## C. Langkah update (urutan penting)
+
+### Langkah 1 — Supabase (lewati bila tidak memakai Supabase)
+1. Supabase → proyek Anda → **SQL Editor → New query**.
+2. Tempel **seluruh isi** `supabase/SETUP_SUPABASE.sql` v5.2 → **Run**.
+3. Harus selesai tanpa galat. Skrip ini menambah tabel `Acara` & `Lynk`, kolom `NamaOrtu`, `TelpOrtu`, `FotoPos`, dan fungsi `gas_ukuran` (dashboard penyimpanan). Data lama tidak disentuh.
+
+> Kerjakan langkah ini **sebelum** Apps Script diperbarui. Kalau tidak, kode baru mencari tabel yang belum ada.
+
+### Langkah 2 — Apps Script (backend)
+Buka proyek Apps Script backend v5 Anda.
+
+| Berkas | Tindakan |
+|--------|----------|
+| **`Fitur52.gs`** | **BARU** — klik **+ → Skrip** → ketik `Fitur52` → tempel isi → Ctrl+S |
+| `Kode.gs` | ganti seluruh isi |
+| `Rest.gs` | ganti seluruh isi |
+| `Skala.gs` | ganti seluruh isi |
+| `Supabase.gs` | ganti seluruh isi |
+| `Migrasi.gs` | ganti seluruh isi |
+| `Cabor.gs` | ganti seluruh isi |
+| `Turbo.gs`, `Rahasia.gs`, `Tagihan.gs`, `appsscript.json` | tidak berubah (boleh dibiarkan) |
+
+Cara ganti isi: buka berkas → **Ctrl+A** → **Delete** → tempel isi baru → **Ctrl+S**.
+
+Lalu:
+1. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan**. Tunggu log `✅ Setup selesai.`
+   Ini menambah sheet `Acara` & `Lynk` serta kolom baru di `Peserta` dan `IDCard`. Rahasia, spreadsheet, dan data **tidak ditimpa**.
+2. **Terapkan → Kelola deployment → ✏ (Edit) → Versi: Versi baru → Terapkan**.
+3. Uji: buka `URL_EXEC?action=ping` → harus tampil `"versi":"5.2.0"`.
+
+### Langkah 3 — Frontend (GitHub Pages)
+1. Salin dari folder `frontend/` v5.2 ke folder repo Anda, **timpa**: `index.html`, `css/style.css`, `js/app.js`.
+   **Jangan** menimpa `js/config.js` milik Anda.
+2. Terminal di folder repo:
+   ```bash
+   git add .
+   git commit -m "Update v5.2.0"
+   git push
+   ```
+3. Tunggu 1–2 menit, buka situs → **Ctrl+Shift+R**.
+
+### Langkah 4 — Setelah update
+1. Masuk panel admin → **Pengaturan → Pemeliharaan → Segarkan semua cache**.
+2. Menu baru harus terlihat: *Susunan & Buku Acara, Pembayaran Lynk.id, Ekspor Biodata (Excel), Template Sertifikat, Logo & Identitas, Penyimpanan*.
+3. Buka **Penyimpanan** → pastikan angka Supabase/Drive tampil.
+
+---
+
+## D. Cara memakai fitur baru
+
+### 1. Ekspor biodata (Excel)
+**Ekspor Biodata (Excel)** → pilih *Semua atlet* atau satu kejuaraan → (opsional) centang *Sertakan yang ditolak* → **Unduh Excel**.
+- Per kejuaraan: lembar **Atlet** (biodata + cabor, nomor, status berkas/bayar), **Official**, **Kontingen** (rekap per akun + tagihan), **Info**.
+- NIK, NISN, dan No. HP disimpan sebagai teks, jadi angka 0 di depan tidak hilang. Ada filter di baris judul.
+- Berisi data pribadi. Setiap ekspor tercatat di **Log**.
+
+### 2–3. NISN & nomor HP
+- Form atlet sekarang punya **NISN \*** (10 digit), **No. HP atlet**, **Nama orang tua/wali**, **No. HP orang tua/wali**. Isi minimal satu nomor HP.
+- Format bebas: `0812…`, `62812…`, atau `+62 812…` → disimpan sebagai `0812…`.
+- **Atlet lama** yang belum punya NISN/HP tetap tersimpan, tetapi **tidak bisa didaftarkan ke event** sampai dilengkapi. Di wizard pendaftaran muncul tombol **Lengkapi**.
+- Template impor Excel punya 3 kolom baru. Unduh ulang templatenya dari **Akun → Atlet → Impor Excel**.
+
+### 4. Template sertifikat
+**Template Sertifikat** (atau tombol di halaman E-Sertifikat):
+1. Pilih **Kejuaraan** (atau *Semua kejuaraan* sebagai bawaan) dan **Dipakai untuk** (semua jenis / prestasi / partisipasi).
+2. **Pilih JPG/PNG** desain Anda.
+3. Seret isian di pratinjau (nama, predikat, nomor, instansi, QR, dll.) ke tempat kosong di desain. Atur ukuran huruf, warna, rata, dan huruf di panel kanan. Centang/hapus centang untuk menampilkan atau menyembunyikan isian.
+4. **Uji PDF** → periksa hasilnya → **Simpan template**.
+
+**Ketentuan gambar template**
+- Ukuran A4 **mendatar 3508 × 2480 px** (300 dpi), atau tegak 2480 × 3508. Minimal 1000 × 700. Rasio harus A4.
+- JPG/PNG maks ±6 MB. Gambar otomatis diperkecil ke 3508 px.
+- **Kosongkan** area nama, predikat, nomor, instansi, dan kotak QR (±4 × 4 cm). Jangan menulis nama atau nomor sertifikat di desain.
+- Judul, logo, tanda tangan, dan stempel boleh menyatu di desain.
+- Teks bebas bisa memakai penanda `{nama} {juara} {nomor} {cabor} {instansi} {event} {tempat} {tanggal} {no} {kota} {terbit}`.
+- Urutan pemakaian: kejuaraan + jenis → kejuaraan (semua jenis) → template bawaan → desain standar sistem.
+- E-sertifikat digital yang sudah terbit otomatis memakai template saat diunduh — tidak perlu diterbitkan ulang. Sertifikat yang dulu diunggah sebagai berkas PDF tetap memakai berkas itu.
+
+### 5. Foto ID card
+- **ID Card** → kotak **Foto di kartu**:
+  - **Utuh**: foto tampil penuh tanpa dipotong. Sisa ruang diisi versi buram dari foto yang sama.
+  - **Fokus wajah**: foto dipotong rapi dengan wajah di tengah. Chrome memakai pendeteksi wajah bila tersedia, selain itu perkiraan warna kulit.
+- Untuk kartu tertentu: **Pratinjau → Atur posisi foto** → geser kiri/kanan, atas/bawah, perbesar → **Simpan posisi**. **Kembali otomatis** menghapus pengaturan manual.
+- Foto asli tidak diubah.
+
+### 6. Susunan & Buku Acara
+1. **Susunan & Buku Acara** → pilih event → **Buat otomatis**.
+2. Isi rentang hari, jam mulai/selesai, ishoma, **arena per cabor** (mis. `Tatami 1, Tatami 2`), dan perkiraan menit per partai/seri/penampilan.
+3. Sistem menghitung durasi tiap nomor dari jumlah peserta: gugur = partai, terukur = seri, juri = penampilan, liga = laga. Nomor lalu dibagi ke arena & hari.
+4. Periksa tabel: ubah jam, arena, atau kegiatan; **Tambah kegiatan**, duplikat, atau hapus. Kotak **Bentrok arena** memberi peringatan bila ada jadwal bertabrakan.
+5. **Simpan perubahan**. Kegiatan bercentang *Publik* tampil di halaman event, tab **Jadwal acara**.
+6. **Cetak buku acara** → pilih bagian: sampul, kata pengantar, informasi umum, susunan acara, jadwal per arena, nomor & peserta, kontingen & official, catatan → **Simpan sebagai PDF**.
+
+Menu **Jadwal Partai** (partai per pertandingan) dan **Skor Lapangan** tetap seperti sebelumnya.
+
+### 8. Logo & Identitas
+1. **Logo & Identitas** → **Unggah logo** (PNG transparan paling bagus; maks 24). Beri nama dan atur urutan dengan panah.
+2. Di **Logo yang dipakai**, centang logo untuk: ID card, e-sertifikat, invoice & kwitansi, buku acara/hasil/start list. Maks 6 per dokumen.
+3. **Berlaku untuk** → pilih satu kejuaraan untuk logo khusus event itu (hapus centang *Ikuti bawaan*).
+4. **Simpan pengaturan logo**. Bila tidak ada yang dicentang, dokumen memakai logo utama situs.
+
+### 9. Penyimpanan
+Menampilkan database Supabase (vs 500 MB paket gratis) + rincian per tabel, Google Drive (akun & per folder aplikasi), serta sel spreadsheet (vs 10 juta). Klik **Hitung ulang** untuk angka terbaru. Drive diperbarui tiap 30 menit.
+Memakai Supabase Pro? Tambahkan baris `sb_batas_mb` = `8192` di sheet **Pengaturan**.
+
+---
+
+## E. Panduan Lynk.id (dari nol)
+
+> Lynk.id belum menerbitkan dokumentasi resmi format webhook-nya. Aplikasi membaca notifikasi secara fleksibel dan menyimpan data mentahnya. **Wajib lakukan 1× pembayaran uji sungguhan** sebelum dipakai peserta (langkah E5).
+
+### E1. Buat akun Lynk.id
+1. Buka **https://lynk.id** → **Daftar**. Pakai email resmi panitia/organisasi, bukan email pribadi.
+2. Pilih **username**. Ini menjadi alamat halaman Anda, mis. `lynk.id/penggerakolahraga`.
+3. Buka email → klik tautan verifikasi.
+4. Lengkapi profil: nama, foto/logo, deskripsi singkat.
+
+### E2. Atur penarikan dana
+1. Menu samping → **Pengaturan → Pengaturan penarikan (payout)** → isi rekening bank atas nama organisasi/bendahara.
+2. Lengkapi verifikasi identitas bila diminta.
+3. Biaya menurut sumber pihak ketiga per Oktober 2026 (cek angka terbaru di FAQ Lynk.id):
+   - Biaya transaksi ±5% untuk akun gratis (±3% untuk PRO).
+   - Penarikan Rp5.000 per penarikan (akun gratis), minimal Rp100.000, proses ≤ 2 hari kerja.
+
+   Pertimbangkan biaya ini saat menentukan biaya pendaftaran.
+
+### E3. Buat produk pembayaran
+1. Halaman Lynk → **Tambah blok baru → Produk Digital** (atau jenis produk yang tersedia).
+2. Judul mis. **"Biaya Pendaftaran POP 2026"**. Deskripsi: *"Bayar sesuai total tagihan di Akun Saya. Tulis kode tagihan (REG-…) di catatan."*
+3. **Harga**:
+   - Bila form produk Lynk menyediakan **harga ditentukan pembeli / harga minimal**, aktifkan, supaya peserta membayar tepat sesuai total tagihannya.
+   - Bila tidak ada, buat produk dengan harga **per atlet** (mis. Rp150.000). Pastikan nominal yang dibayar = total tagihan.
+4. Bila ada **pertanyaan tambahan / catatan pembeli**, aktifkan dengan label **"Kode tagihan (REG-…)"**.
+5. Simpan, lalu salin tautan produk (mis. `https://lynk.id/penggerakolahraga/xxxx`).
+
+### E4. Hubungkan ke aplikasi
+1. Panel admin → **Pembayaran Lynk.id**:
+   - Centang **Aktifkan pembayaran via Lynk.id**.
+   - **Tautan halaman/produk Lynk.id** = tautan dari E3.
+   - **Setelah notifikasi cocok**:
+     - *Langsung LUNAS + kwitansi* (disarankan), atau
+     - *Masuk antrean verifikasi bendahara* (lebih hati-hati).
+   - Isi **Petunjuk untuk peserta** bila perlu → **Simpan pengaturan**.
+2. Salin **Alamat webhook** (tombol 📋). Bentuknya `https://script.google.com/macros/s/…/exec?lynk=TOKEN`.
+   **Rahasia** — jangan dibagikan. Bila bocor, klik **Ganti token webhook** lalu perbarui di Lynk.
+3. Lynk.id → **Settings → Integrations → Webhook** (`lynk.id/admin/settings/integrations/webhook`) → tempel alamat → **Save URL**.
+   - Tombol **Test URL** di Lynk bisa saja menampilkan gagal karena Google mengalihkan (302) setelah memproses. Ini wajar. Hasil yang sebenarnya terlihat di daftar notifikasi aplikasi.
+
+### E5. Uji sungguhan (wajib)
+1. Buat akun peserta uji → daftarkan 1 atlet ke event berbiaya kecil (atau buat event uji Rp10.000).
+2. Di **Akun Saya → Tagihan**, centang tagihan → kotak **Bayar via Lynk.id** menampilkan total, email, dan kode. Klik **Buka Lynk.id** → bayar dengan **email yang sama** dan tulis kode di catatan.
+3. Dalam ±1 menit, panel **Pembayaran Lynk.id** menampilkan notifikasi:
+   - **Lunas**: berhasil. Tagihan lunas, kwitansi terbit, pendaftaran sah (bila berkas OK).
+   - **Perlu dicocokkan**: klik ikon `</>` untuk melihat data mentah, lalu **Cocokkan** ke tagihan yang benar. Kirim data mentah itu ke pengembang bila pencocokan otomatis perlu disesuaikan.
+4. Tombol **Kirim uji** di panel hanya mensimulasikan pencocokan (tagihan tidak berubah).
+
+### E6. Cara kerja pencocokan
+1. **Kode tagihan / ID tagihan / no. pengajuan** ditemukan di isi notifikasi → tagihan milik akun itu.
+2. Bila tidak ada kode: **email pembeli = email akun** dan nominal = satu tagihan, atau nominal ≥ total semua tagihan aktif akun itu.
+3. Nominal kurang, email tidak dikenal, atau tagihan sudah dibayar → status **Perlu dicocokkan** dan email ke `email_notifikasi`. Bendahara mencocokkan manual.
+4. Notifikasi ganda (ref sama) tidak diproses dua kali. Notifikasi gagal/batal diabaikan.
+5. Kelebihan bayar dicatat di pembayaran terakhir.
+
+### E7. Batasan & keamanan
+- Apps Script tidak bisa membaca header HTTP, sehingga tanda tangan `X-Lynk-Signature` tidak bisa diperiksa. Keamanan dijaga **token rahasia di alamat webhook** (disimpan di Script Properties), pencocokan nominal, dan log seluruh notifikasi.
+- Uang masuk ke saldo Lynk.id, bukan langsung ke rekening panitia. Tarik saldo secara berkala.
+- Transfer bank + unggah bukti tetap tersedia sebagai cara bayar alternatif.
+
+---
+
+## F. Jika ada masalah
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| `relation "Acara" does not exist` / dashboard Supabase galat `gas_ukuran` | Langkah 1 belum dijalankan → jalankan ulang `SETUP_SUPABASE.sql` v5.2 |
+| `Sheet "Acara" tidak ditemukan` | Jalankan `setupAppEnvironment` sekali lagi |
+| Menu baru tidak muncul | Frontend belum ter-push / cache browser → Ctrl+Shift+R |
+| `ping` masih 5.1.0 | Lupa **Versi baru** saat deploy |
+| Peserta tidak bisa daftar: "lengkapi NISN & No. HP" | Atlet lama → **Akun → Atlet → Ubah**, isi NISN & HP |
+| Template ditolak "resolusi terlalu kecil" | Ekspor ulang desain minimal 1000 × 700 (disarankan 3508 × 2480) |
+| Sertifikat gepeng | Rasio desain bukan A4 |
+| Logo tidak tampil di dokumen | Belum **Simpan pengaturan logo**, atau logo tidak dicentang untuk dokumen itu |
+| Notifikasi Lynk tidak masuk | Alamat webhook salah/terpotong, integrasi belum diaktifkan, atau token diganti tanpa memperbarui Lynk |
+| Akun tidak bisa mengubah atlet: "Gunakan tombol Ajukan perubahan" | Atlet sudah disahkan → ajukan perubahan; panitia menyetujui di menu Perubahan Biodata |
+| Lynk "Perlu dicocokkan" terus | Pembeli memakai email lain / tidak menulis kode → cocokkan manual; minta peserta memakai email akun |
+
+---
+
+## G. Pembaruan v5.2.1 — Pengajuan penambahan / perubahan biodata
+
+Semua akun peserta (**sekolah, klub/dojo, mandiri**) bisa mengajukan **penambahan** (melengkapi isian kosong, mis. NISN/No. HP) atau **perubahan** biodata atlet yang **sudah disahkan panitia**.
+
+**Alur**
+1. Akun → **Atlet**. Atlet yang sudah disahkan berlabel 🔒 **Disahkan** dan tombolnya berubah menjadi **Ajukan perubahan**.
+   Atlet yang belum disahkan tetap diubah langsung lewat **Ubah / berkas**.
+2. Ubah atau lengkapi isian. Termasuk foto & berkas: unggah berkas baru bila perlu. Tulis **alasan** → **Kirim pengajuan**.
+   Data lama tetap berlaku sampai disetujui. Satu atlet hanya boleh punya satu pengajuan yang menunggu, dan pengajuan itu bisa **dibatalkan**.
+3. Panitia (**Super Admin / Verifikator Berkas**) → menu **Perubahan Biodata** (ada lencana jumlah yang menunggu):
+   - tabel *Sebelumnya → Diajukan* untuk setiap isian, dengan berkas baru bisa dibuka;
+   - **Setujui & terapkan** → biodata diganti dan **ID card ikut diperbarui**;
+   - **Tolak** → wajib menulis alasan.
+4. Akun menerima email hasilnya; riwayat & catatan panitia tampil di tab **Atlet**.
+
+Data baru tetap divalidasi: NISN 10 digit, NIK 16 digit, No. HP, dan NIK/NISN tidak boleh dipakai atlet lain.
+
+**Cara update dari 5.2.0 ke 5.2.1**
+1. Supabase (bila dipakai): jalankan ulang `SETUP_SUPABASE.sql` v5.2.1 (menambah tabel `UbahData`).
+2. Apps Script: ganti isi **`Kode.gs`, `Rest.gs`, `Migrasi.gs`, `Fitur52.gs`**.
+3. Jalankan **`setupAppEnvironment`** sekali (menambah sheet `UbahData`).
+4. **Terapkan → Kelola deployment → ✏ → Versi baru**. Cek `?action=ping` → `"versi":"5.2.1"`.
+5. Frontend: timpa **`index.html`** dan **`js/app.js`** → `git add .` → `git commit -m "v5.2.1"` → `git push` → Ctrl+Shift+R.
+
+Masih di v5.1? Ikuti langkah C memakai berkas v5.2.1. Semuanya sudah termasuk; langkah G tidak perlu diulang.
+
+---
+
+## H. v5.2.2 — "Kolom No. HP tidak ada di form atlet"
+
+**Penyebab:** yang terbuka masih **tampilan lama (v5.1)**. Kolom No. HP atlet/orang tua sudah ada sejak v5.2.0, letaknya di bawah baris NISN dalam kotak "Kontak". Tanda tampilan lama:
+- kolom NISN bertuliskan *"10 digit (dianjurkan)"* (di v5.2 menjadi **NISN \*** wajib);
+- tidak ada kotak **Kontak — isi minimal satu nomor HP**.
+
+Artinya berkas frontend di GitHub belum diganti, atau browser/HP masih memakai salinan lama.
+
+**Yang baru di v5.2.2:** penanda versi otomatis. Bila tampilan di browser lebih lama dari server, muncul pita **"Tampilan versi lama — Muat ulang sekarang"**. Satu klik mengambil berkas terbaru. Bila tampilan lebih baru tetapi Apps Script belum diperbarui, Super Admin melihat pita oranye **"Backend Apps Script masih v…"**.
+Pita ini baru bekerja setelah v5.2.2 terpasang. Untuk keluar dari versi 5.1, ikuti langkah berikut sekali.
+
+### Langkah update ke v5.2.2
+
+**1. Backend (Apps Script)** — pastikan sudah v5.2.x:
+1. Buka `URL_EXEC?action=ping` di browser.
+   - Bila `"versi"` masih `5.1.0`: kerjakan dulu **Bagian C** (SQL Supabase → berkas .gs → `setupAppEnvironment` → Deploy versi baru) memakai berkas dari paket v5.2.2.
+   - Bila sudah 5.2.x: cukup ganti isi **`Rest.gs`** → **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**.
+2. Buka lagi `?action=ping` → harus `"versi":"5.2.2"`.
+
+**2. Frontend (GitHub)** — ganti **3 berkas** di folder repo:
+- `index.html`
+- `js/app.js`
+- `css/style.css`
+
+Jangan menimpa `js/config.js`. Lalu di terminal:
+```bash
+git add .
+git commit -m "Update v5.2.2"
+git push
+```
+Cara cek sudah terkirim: buka repo di github.com → tab **Actions** → tunggu centang hijau *pages build and deployment* (1–3 menit). Buka `https://USERNAME.github.io/NAMA-REPO/index.html` → klik kanan → *Lihat sumber* → harus ada `app.js?v=5.2.2`.
+
+**3. Buang salinan lama di perangkat**
+- Laptop: buka situs → **Ctrl+Shift+R** (Mac: **Cmd+Shift+R**).
+- HP Android (Chrome): ⋮ → **Setelan → Privasi → Hapus data penjelajahan → Gambar & file dalam cache**, atau buka di tab Samaran.
+- iPhone (Safari): **Pengaturan → Safari → Hapus Riwayat & Data Situs Web**, atau pakai Tab Pribadi.
+- Bila aplikasi dipasang ke layar utama (ikon), tutup aplikasi dari daftar aplikasi terbuka lalu buka lagi.
+
+**4. Cek hasilnya**
+Akun peserta → **Atlet** → **Tambah atlet** atau **Ubah / berkas**. Harus tampil:
+- **NISN \***;
+- kotak **Kontak** berisi **No. HP atlet**, **Nama orang tua / wali**, **No. HP orang tua / wali**.
+
+Untuk atlet yang sudah **disahkan**, nomor HP ditambahkan lewat **Ajukan perubahan**, lalu disetujui panitia di menu **Perubahan Biodata**.
+
+Minta seluruh peserta (sekolah/dojo/mandiri) memuat ulang halaman sekali setelah update.
+
+Sumber info Lynk.id: [Tutorial webhook Lynk.id (BalesOtomatis)](https://docs.balesotomatis.id/integrations/lynk.id-integration/tutorial-integrasi-waba-dengan-follow-up-lynk.id-via-webhook) · [Cara daftar Lynk.id (Linkreator)](https://blog.linkreator.id/cara-daftar-lynk-id/) · [Biaya Lynk.id (Linkreator)](https://blog.linkreator.id/apa-itu-lynk-id/)
+
+---
+
+## I. v5.2.3 — Aturan nomor berpasangan & beregu
+
+Nomor **berpasangan** dan **beregu** (semua nomor dengan anggota lebih dari 1) kini bisa didaftarkan oleh **akun sekolah, klub/dojo, maupun mandiri**, dengan dua syarat yang dicek otomatis di wizard pendaftaran dan di server:
+
+1. **Semua anggota dari 1 sekolah yang sama.** Dicocokkan lewat ID sekolah, atau nama sekolah (huruf besar/kecil dan spasi ganda diabaikan).
+2. **Semua anggota dari 1 kelompok umur yang sama** (berdasarkan kelas) — **kecuali nomor bertanda "mix kelompok"**. Nomor mix tetap mewajibkan 1 sekolah, tetapi kelompok umur boleh campur.
+
+Kelompok umur bawaan: **kelas 1–2 · 3–4 · 5–6 · 7–9 · 10–12**. Contoh: atlet kelas 4 dan kelas 5 **tidak bisa** berpasangan di nomor biasa (3–4 ≠ 5–6), tetapi bisa di nomor mix kelompok. Atlet kelas 5 dan 6 bisa.
+
+### Cara kerja per jenis akun
+
+| Akun | Perilaku |
+|------|----------|
+| **Sekolah** | Pilih atlet sekolah sendiri → beri huruf Tim yang sama. Kolom **Sekolah** dan **Kelompok** tampil di tabel; galat merah muncul langsung bila aturan dilanggar dan tombol **Lanjut** tertahan. |
+| **Klub / dojo** | Sama seperti sekolah, tetapi **semua atlet dalam 1 tim harus bersekolah di sekolah yang sama**, walau akun dojo menaungi atlet dari banyak sekolah. |
+| **Mandiri** | Akun mandiri hanya punya 1 atlet. Anggota lain diisi **nama lengkap + kelas** (satu baris per anggota), lalu centang pernyataan bahwa mereka dari **sekolah yang sama dengan atlet Anda**. Tersimpan di kolom Tim sebagai `Luar [SEKOLAH]: Nama (Kls N)` dan diverifikasi panitia. |
+
+### Menandai nomor sebagai "mix kelompok" (admin)
+1. Panel admin → **Event, Cabor & Nomor** → tab **Nomor** → **Ubah** nomor berpasangan/beregu.
+2. Isian **Nomor tim: anggota boleh beda kelompok umur (mix)?** → pilih **Ya — mix kelompok (tetap 1 sekolah)** → **Simpan**. Pilihan bawaan: *Tidak — 1 sekolah & 1 kelompok umur*.
+3. Di daftar nomor muncul label **mix kelompok**; di halaman event, aturan tim tampil di bawah ukuran tim.
+
+Semua nomor yang sudah ada **bawaannya "Tidak"** (satu kelompok umur). Ubah hanya nomor yang memang dibuka untuk campur.
+
+### Mengubah rentang kelompok umur
+Panel admin → **Pengaturan** → isian **Kelompok umur untuk tim** → isi rentang kelas dipisah koma, mis. `1-2,3-4,5-6,7-9,10-12`. Bila dikosongkan dipakai nilai bawaan itu. Kelas yang tidak masuk rentang mana pun dianggap kelompok tersendiri.
+
+### Yang berubah dibanding sebelumnya
+- Tim klub/dojo yang **mencampur atlet beda sekolah kini ditolak**. Pendaftaran lama yang sudah tersimpan tidak diubah.
+- Akun mandiri tidak lagi mengetik teman satu tim sebagai teks bebas; formulir sekarang terstruktur (nama + kelas + pernyataan).
+- Tab browser lama yang belum dimuat ulang akan mengirim format lama; server menjawab **"muat ulang halaman (Ctrl+Shift+R)"**. Minta peserta memuat ulang sekali.
+
+### Langkah update dari v5.2.2 ke v5.2.3
+1. **Supabase** (bila dipakai): jalankan ulang `supabase/SETUP_SUPABASE.sql` v5.2.3 di **SQL Editor** (menambah kolom `MixKelompok` pada tabel `Kategori`; data tidak disentuh).
+2. **Apps Script**: ganti seluruh isi **`Kode.gs`**, **`Fitur52.gs`**, **`Rest.gs`** → **Ctrl+S**.
+3. Jalankan **`setupAppEnvironment`** sekali (menambah kolom `MixKelompok` di sheet Kategori; data tidak ditimpa).
+4. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. Cek `?action=ping` → `"versi":"5.2.3"`.
+5. **Frontend**: timpa **`index.html`** dan **`js/app.js`** (jangan timpa `js/config.js`) → `git add .` → `git commit -m "v5.2.3"` → `git push` → tunggu *pages build and deployment* hijau → **Ctrl+Shift+R**.
+6. Uji cepat: akun sekolah → Daftar Event → pilih 2 atlet beda kelompok di nomor berpasangan biasa → langkah 3 harus menampilkan galat merah; ulangi di nomor mix → harus lolos.
+
+### Jika ada masalah (v5.2.3)
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Pita *"Tampilan versi lama"* atau *"Backend masih v…"* | Salah satu sisi belum diperbarui → ulangi langkah 2–4 (backend) atau 5 (frontend) |
+| "Anggota harus dari 1 sekolah yang sama" padahal sekolahnya sama | Nama sekolah di biodata atlet berbeda tulisan (mis. "SMPN 9" vs "SMP Negeri 9") → samakan lewat **Ubah / berkas** atau pilih sekolah dari daftar |
+| "Kelompok umur" salah untuk atlet | Kelas atlet kosong/salah → perbaiki kelas di biodata (atlet disahkan: **Ajukan perubahan**) |
+| Opsi *mix kelompok* tidak ada di form nomor | Frontend belum diperbarui → langkah 5 |
+| Kolom `MixKelompok` tidak ada di Supabase | Langkah 1 belum dijalankan |
+| Mandiri: "beda kelompok umur dengan …" | Kelas anggota yang diketik berbeda kelompok dengan atlet → perbaiki kelas, atau minta admin menandai nomor itu sebagai mix |
+
+---
+
+## J. v5.2.4 — Undian & urutan bisa diatur manual
+
+**Siapa:** **Super Admin** dan **Operator Skor**. Menu: **Skor Lapangan (FOP)** → pilih event dan nomor → tombol **Atur … manual** di samping tombol undi otomatis. **Tidak ada perubahan backend** selain nomor versi: izin simpan sudah dimiliki kedua peran.
+
+| Jenis nomor | Tombol | Yang bisa diatur |
+|-------------|--------|------------------|
+| Sistem gugur (Randori, bulutangkis, dst.) | **Atur bagan manual** | Siapa melawan siapa di babak pertama. Pilih peserta di setiap sudut; memilih peserta yang sudah ada di partai lain akan **menukar** posisi keduanya. Kosongkan satu sisi untuk **BYE**. |
+| Terukur dengan lintasan (renang, lari) | **Atur manual** | Nomor **seri** dan **lintasan** tiap peserta. Seri + lintasan yang sama dipakai dua peserta ditolak. |
+| Terukur tanpa lintasan / nilai juri (Embu) | **Atur urutan manual** | Urutan tampil: tombol panah naik/turun atau ketik nomor urut. |
+| Liga / grup (futsal, basket) | **Atur grup manual** | Grup tiap tim (1–8 grup, minimal 2 tim per grup). Jadwal round robin dibuat otomatis dari susunan grup. |
+
+Catatan:
+- Layar manual terbuka dengan susunan yang sedang berlaku (atau acak bila belum ada). Tombol **Acak ulang** mengacak kembali di dalam layar itu, **belum menyimpan** apa pun.
+- Hasil/nilai yang sudah terisi pada start list dan urutan tampil **tetap tersimpan** saat urutan diubah.
+- Bagan manual dan grup manual **mengganti semua partai** nomor itu. Bila sudah ada partai selesai/berlangsung, muncul konfirmasi dulu.
+- Semua perubahan tercatat di **Log** seperti undian otomatis, dan langsung tampil di halaman publik.
+
+**Update dari 5.2.3:** ganti `Rest.gs` (hanya nomor versi) → **Deploy versi baru** → timpa `index.html` dan `js/app.js` di GitHub → `git push` → Ctrl+Shift+R. Supabase tidak berubah.
