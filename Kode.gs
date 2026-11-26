@@ -57,25 +57,31 @@ const SKEMA = {
   Acara: ['ID','EventID','Tanggal','Mulai','Selesai','Arena','Kegiatan','KategoriID','Jenis','Keterangan','PJ','Urut','Publik'],
   UbahData: ['ID','AkunID','PesertaID','Jenis','Data','Alasan','Status','Waktu','DiperiksaOleh','DiperiksaPada','Catatan'],
   Lynk: ['ID','Waktu','RefID','Email','Telp','Nama','Jumlah','Produk','Status','TagihanIDs','GrupBayar','Catatan','Raw'],
-  ReminderLog: ['ID','Kunci','Jenis','SubjekID','TagihanID','Nama','Jumlah','JatuhTempo','Mode','Status','Oleh','Tanggal']
+  ReminderLog: ['ID','Kunci','Jenis','SubjekID','TagihanID','Nama','Jumlah','JatuhTempo','Mode','Status','Oleh','Tanggal'],
+  // ── v5.3: portofolio penyelenggara (arsip event selesai & riwayat kurasi) ──
+  ArsipEvent: ['ID','Nama','Cabor','TglMulai','TglSelesai','Lokasi','Kota','Peran','Tingkat','Pemberi','Peserta','Kontingen','Nomor','Sorotan','Ringkasan','Poster','Url','Status','Sematkan','Urut'],
+  RiwayatKurasi: ['ID','Tahun','Lembaga','Jenis','Judul','Event','Nilai','Skala','Predikat','Catatan','FileID','Url','Status','Urut']
 };
 // Siapa boleh menulis ke sheet lewat crud.save
 const IZIN_TULIS = {
   Event: ['super'], Kategori: ['super'], Berita: ['super'], Admin: ['super'],
   Peserta: PANITIA, Sekolah: PANITIA, Dojo: PANITIA,
   Pertandingan: ['super', 'pengisi'], Dokumentasi: ['super', 'pengisi'], Akun: ['super'],
-  Cabor: ['super'], Unduhan: ['super'], Sponsor: ['super'], Rekor: ['super'], Skor: ['super', 'pengisi'], Acara: ['super', 'pengisi']
+  Cabor: ['super'], Unduhan: ['super'], Sponsor: ['super'], Rekor: ['super'], Skor: ['super', 'pengisi'], Acara: ['super', 'pengisi'],
+  ArsipEvent: ['super'], RiwayatKurasi: ['super']
 };
 const WAJIB = {
   Event: ['Nama', 'TglMulai', 'Lokasi'], Kategori: ['EventID', 'Nama', 'Jenis'], Peserta: ['Nama'],
   Sekolah: ['Nama'], Dojo: ['Nama'], Berita: ['Judul', 'Status'], Admin: ['Email', 'Peran'],
   Pertandingan: ['EventID', 'KategoriID'], Dokumentasi: ['Judul'],
-  Cabor: ['Nama', 'Tipe'], Unduhan: ['Judul'], Sponsor: ['Nama', 'Tier'], Rekor: ['Nomor', 'Hasil'], Skor: ['EventID', 'KategoriID'], Acara: ['EventID', 'Tanggal', 'Kegiatan']
+  Cabor: ['Nama', 'Tipe'], Unduhan: ['Judul'], Sponsor: ['Nama', 'Tier'], Rekor: ['Nomor', 'Hasil'], Skor: ['EventID', 'KategoriID'], Acara: ['EventID', 'Tanggal', 'Kegiatan'],
+  ArsipEvent: ['Nama', 'TglMulai'], RiwayatKurasi: ['Lembaga', 'Tahun']
 };
 const KOLOM_PANJANG = ['Isi', 'Bio', 'Deskripsi', 'Pedoman', 'Syarat', 'Catatan', 'Keterangan', 'Raw', 'Pesan', 'Ringkasan', 'Rincian', 'Detail'];
 const KOLOM_URL = ['Foto', 'Gambar', 'Poster', 'Url', 'Logo'];
 const SETTING_PUBLIK = ['info_rekening','dok_wajib','kelompok_kelas','wilayah_list','nama_situs','tagline','logo_url','kontak_email','kontak_wa','kontak_telp','alamat_sekretariat','jam_layanan','teks_transportasi','faq_json','poin_emas','poin_perak','poin_perunggu','poin_partisipasi','footer_teks','instagram','youtube','pengumuman','tentang_teks','visi_misi','legalitas','kontak_kerjasama','url_verifikasi','ttd_nama','ttd_jabatan','ttd_kota','tiktok','tahun_berdiri',
-  'logo_cfg','sert_tpl','idcard_foto','lynk_aktif','lynk_url','lynk_info'];
+  'logo_cfg','sert_tpl','idcard_foto','lynk_aktif','lynk_url','lynk_info',
+  'porto_aktif','porto_judul','porto_ringkas','porto_layanan','porto_sorotan','porto_cover','porto_cta'];
 const SETTING_ADMIN = SETTING_PUBLIK.concat(['email_nama_pengirim', 'email_notifikasi', 'lynk_mode', 'sb_batas_mb']);
 
 // ════════════════════════════════════════════════════════
@@ -384,7 +390,7 @@ function verSekarang_() { return prop_('VER_PUB', '0'); }
 function buildBoot_() { return bangunBootInti_(); }
 /** (v4) Boot lengkap tanpa pemecahan — disimpan untuk rujukan, tidak dipakai lagi. */
 function buildBootLengkap_() {
-  prefetch_(['Pengaturan', 'Event', 'Kategori', 'Peserta', 'Pendaftaran', 'Sertifikat', 'Sekolah', 'Dojo', 'Pertandingan', 'Hasil', 'Berita', 'Dokumentasi', 'Akun', 'Cabor', 'Skor', 'Rekor', 'Unduhan', 'Sponsor']);
+  prefetch_(['Pengaturan', 'Event', 'Kategori', 'Peserta', 'Pendaftaran', 'Sertifikat', 'Sekolah', 'Dojo', 'Pertandingan', 'Hasil', 'Berita', 'Dokumentasi', 'Akun', 'Cabor', 'Skor', 'Rekor', 'Unduhan', 'Sponsor', 'ArsipEvent', 'RiwayatKurasi']);
   const set = {}, sm = settingsMap_();
   SETTING_PUBLIK.forEach(function (k) { if (sm[k] !== undefined) set[k] = sm[k]; });
   const event = readSheet_('Event').filter(function (e) { return e.Status !== 'draft'; });
@@ -618,7 +624,7 @@ function catat_(ctx, entitas, detail) { ctx.log = { entitas: entitas, detail: de
 
 // Tabel yang dimuat panel admin. Klien mengirim peta versi tabel (tv) yang sudah dimilikinya;
 // server hanya mengirim tabel yang versinya berubah → muat ulang setelah simpan jauh lebih ringan.
-const ADM_TABEL = ['Event', 'Kategori', 'Peserta', 'Sekolah', 'Dojo', 'Pendaftaran', 'Pertandingan', 'Hasil', 'Sertifikat', 'Dokumentasi', 'Berita', 'Akun', 'Official', 'Pengajuan', 'IDCard', 'Cabor', 'Skor', 'Rekor', 'Unduhan', 'Sponsor', 'Tagihan', 'Pembayaran', 'Acara', 'UbahData'];
+const ADM_TABEL = ['Event', 'Kategori', 'Peserta', 'Sekolah', 'Dojo', 'Pendaftaran', 'Pertandingan', 'Hasil', 'Sertifikat', 'Dokumentasi', 'Berita', 'Akun', 'Official', 'Pengajuan', 'IDCard', 'Cabor', 'Skor', 'Rekor', 'Unduhan', 'Sponsor', 'Tagihan', 'Pembayaran', 'Acara', 'UbahData', 'ArsipEvent', 'RiwayatKurasi'];
 const ADM_SUPER = ['Admin', 'Pengaturan', 'Log', 'Pesan'];
 function apiAdminLoad_(ctx, d) {
   d = d || {};

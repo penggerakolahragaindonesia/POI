@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.2.4 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.0 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -370,3 +370,46 @@ Catatan:
 - Semua perubahan tercatat di **Log** seperti undian otomatis, dan langsung tampil di halaman publik.
 
 **Update dari 5.2.3:** ganti `Rest.gs` (hanya nomor versi) → **Deploy versi baru** → timpa `index.html` dan `js/app.js` di GitHub → `git push` → Ctrl+Shift+R. Supabase tidak berubah.
+
+---
+
+## K. v5.3.0 — Portofolio penyelenggara, arsip event selesai, riwayat kurasi
+
+### Halaman publik "Portofolio"
+Alamat: menu **Lainnya → Portofolio** (juga di footer). Isinya:
+- **Hero branding**: judul, ringkasan, tombol cetak & WhatsApp.
+- **Angka**: event terselenggara, total atlet, kontingen, cabang olahraga, tahun pengalaman, jumlah dan rata-rata nilai kurasi (dihitung otomatis), ditambah **angka sorotan** buatan Anda.
+- **Tentang kami & legalitas**, serta **layanan** yang ditawarkan.
+- **Event yang telah dilaksanakan**: gabungan event di aplikasi berstatus *selesai* dan **arsip** yang Anda isi sendiri; ada filter tahun & cabor, lencana *Unggulan*, dan tombol detail/dokumentasi.
+- **Riwayat nilai kurasi**: tabel tahun, penilaian, lembaga, nilai, predikat, catatan, dan bukti; grafik perkembangan nilai bila ada dua nilai angka atau lebih.
+
+### Pengaturan oleh Super Admin
+Panel admin → **Portofolio & Profil** (tiga tab):
+
+| Tab | Isi |
+|-----|-----|
+| **Profil & branding** | Tampilkan/sembunyikan halaman, judul, ringkasan, gambar sampul, angka sorotan (`Angka\|Label` satu per baris), layanan (`Judul\|Penjelasan` satu per baris), ajakan akhir halaman, profil, visi-misi, legalitas, tahun berdiri |
+| **Event selesai (arsip)** | Modul untuk menambah event yang sudah selesai, termasuk yang dulu **tidak** dikelola lewat aplikasi: nama, cabor, tanggal, tempat, peran, tingkat, pemberi mandat, jumlah peserta/kontingen/nomor, sorotan, ringkasan, poster, tautan dokumentasi, status *Tampil/Draf*, dan *Unggulkan* |
+| **Riwayat kurasi** | Tahun, lembaga penilai, jenis (kurasi/akreditasi/penghargaan/rekomendasi/penilaian), judul, event, **nilai & skala** (mis. 88,5 dari 100, atau huruf A), predikat, catatan penilai, bukti PDF/tautan, status |
+
+Catatan:
+- Event di aplikasi yang diubah menjadi **Selesai** (menu *Event, Cabor & Nomor*) otomatis masuk portofolio, tidak perlu diisi ulang di arsip.
+- Entri berstatus **Draf** tidak tampil di publik.
+- Grafik nilai memakai nilai ÷ skala × 100. Nilai huruf tetap tampil di tabel, tetapi tidak masuk grafik dan rata-rata.
+- Perubahan langsung tampil di situs.
+
+### Cara update dari 5.2.4
+1. **Supabase** (bila dipakai): jalankan ulang `SETUP_SUPABASE.sql` v5.3.0 (menambah tabel `ArsipEvent` dan `RiwayatKurasi`). **Kerjakan sebelum langkah 2.**
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Skala.gs`**, **`Cabor.gs`**, **`Migrasi.gs`**, **`Rest.gs`**.
+3. Jalankan **`setupAppEnvironment`** sekali (membuat sheet `ArsipEvent` dan `RiwayatKurasi`).
+4. **Terapkan → Kelola deployment → ✏ → Versi baru**; `?action=ping` harus `"versi":"5.3.0"`.
+5. **Frontend**: jalankan skrip `update-frontend` (atau timpa `index.html` dan `js/app.js`, lalu `git push`) → Ctrl+Shift+R.
+6. Isi dulu tab **Profil & branding**, lalu tambahkan arsip event dan riwayat kurasi.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Menu *Portofolio & Profil* tidak ada | Frontend belum diperbarui → langkah 5 |
+| "Sheet ArsipEvent tidak ditemukan" saat menyimpan | `setupAppEnvironment` belum dijalankan (langkah 3) |
+| Event di aplikasi tidak muncul di portofolio | Statusnya belum **Selesai** |
+| Entri arsip tidak tampil | Statusnya masih **Draf** |
+| Rata-rata nilai kosong | Nilai bukan angka, atau skala tidak diisi sedangkan nilai di atas 100 |
