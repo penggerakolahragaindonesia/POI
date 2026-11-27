@@ -2854,11 +2854,39 @@ ACT.tgInvAdm = async el => { const t = tgOf(el.dataset.id), d = busy(el, ''); tr
 ACT.kwAdm = async el => { const d = busy(el, '…'); try { const r = await api('kwitansi.data', { grup: el.dataset.id }); if (!r.success) { toast(r.message, 'bad'); return; } saveBlob(await kwitansiPdf(r.data), r.data.no + '.pdf'); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 ACT.remRun = el => { const m = el.dataset.v, done = busy(el, '…'); const go = () => persist('reminder.run', { mode: m }, { ok: r => { done(); toast(r.message, 'ok'); const o = $('#remOut'); if (o) o.innerHTML = r.data.pengingat.length ? '<ul style="padding-left:18px">' + r.data.pengingat.map(x => '<li>' + esc(x.jenis) + ' • ' + esc(x.nama) + ' • ' + fmtRp(x.jumlah) + ' • ' + esc(fdate(x.jatuhTempo)) + '</li>').join('') + '</ul>' : '<p class="muted">Tidak ada tagihan H-3/H-0 hari ini.</p>'; if (m === 'kirim') reloadAdmin(); }, rollback: done }); if (m === 'kirim') { done(); confirmBox('Kirim email pengingat sekarang?', () => persist('reminder.run', { mode: m }, { ok: r => toast(r.message, 'ok') }), 'Kirim', false); } else go(); };
 ACT.tmSave = el => { const d = { akunId: $('#tmA').value, eventId: $('#tmE').value, nama: $('#tmN').value, jumlah: $('#tmJ').value, jatuhTempo: $('#tmT').value, kode: $('#tmK').value }; if (!d.akunId || !d.nama || !d.jumlah) { toast('Lengkapi akun, nama, dan jumlah.', 'bad'); return; } const done = busy(el, 'Menyimpan…'); persist('tagihan.terbit', d, { ok: r => { done(); toast(r.message, 'ok'); reloadAdmin(); }, rollback: done }); };
+/* — Excel keuangan: tautan bukti transfer (v5.3.2) —
+   Tautan membuka berkas di Google Drive. Folder "Bukti_Pembayaran" sengaja TIDAK dipublikasikan (rekening & nama peserta),
+   jadi hanya akun Google yang punya akses ke folder itu (pemilik / yang diberi izin) yang bisa membukanya. */
+const LK_BUKTI = 'Link Bukti Transfer';
+const urlBukti = id => id ? 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view' : '';
+const RANK_BYR = { Terverifikasi: 3, Menunggu: 2, Ditolak: 1 };
+/** Ringkas semua pembayaran satu tagihan → bukti yang paling relevan (terverifikasi > menunggu > ditolak, lalu terbaru). */
+function ringkasBukti(list) {
+  if (!list || !list.length) return { status: 'Belum ada pembayaran', tgl: '', n: 0, url: '' };
+  const urut = (a, b) => (RANK_BYR[b.Status] || 0) - (RANK_BYR[a.Status] || 0) || String(b.TanggalBayar || '').localeCompare(String(a.TanggalBayar || '')), ada = list.filter(p => p.BuktiID).sort(urut), best = ada[0] || list.slice().sort(urut)[0];
+  return { status: best.Status + (best.BuktiID ? '' : ' (tanpa berkas bukti' + (best.Metode ? ' — ' + best.Metode : '') + ')'), tgl: String(best.TanggalBayar || '').slice(0, 16), n: new Set(ada.map(p => p.BuktiID)).size, url: urlBukti(best.BuktiID) };
+}
+/** Jadikan sel kolom `kolom` tautan yang bisa diklik & atur lebar kolom. */
+function xlsRapi(X, ws, kolom) {
+  if (!ws || !ws['!ref']) return; const r = X.utils.decode_range(ws['!ref']), lebar = [];
+  for (let c = r.s.c; c <= r.e.c; c++) {
+    const h = ws[X.utils.encode_cell({ r: 0, c })]; let w = h ? String(h.v).length : 8;
+    for (let i = 1; i <= r.e.r; i++) { const x = ws[X.utils.encode_cell({ r: i, c })]; if (!x || x.v == null) continue; if (h && h.v === kolom && /^https?:/.test(String(x.v))) { x.l = { Target: String(x.v), Tooltip: 'Buka bukti transfer' }; w = Math.max(w, 24); } else w = Math.max(w, Math.min(40, String(x.v).length)); }
+    lebar.push({ wch: Math.min(60, w + 2) });
+  }
+  ws['!cols'] = lebar;
+}
 ACT.keuXls = async el => {
   const d = busy(el, '…'); try {
-    const X = await needLib('xlsx'), f = S.ui.keu, T = (S.a.Tagihan || []).filter(t => !f.ev || t.EventID === f.ev), wb = X.utils.book_new();
-    X.utils.book_append_sheet(wb, X.utils.json_to_sheet(T.map(t => ({ ID: t.ID, Akun: akunOf(t.SubjekID).Nama, Event: (IX.ev[t.EventID] || {}).Nama || '', Tagihan: t.NamaTagihan, Kode: t.KodeTagihan, JumlahAsal: num(t.JumlahAsal), Potongan: num(t.Potongan), Jumlah: num(t.Jumlah), Alasan: t.AlasanPotongan, Status: t.Status, Terbit: t.TanggalTerbit, JatuhTempo: t.JatuhTempo, Lunas: t.TanggalLunas }))), 'Tagihan');
-    X.utils.book_append_sheet(wb, X.utils.json_to_sheet((S.a.Pembayaran || []).filter(p => !f.ev || tgOf(p.TagihanID).EventID === f.ev).map(p => ({ ID: p.ID, Grup: p.GrupBayar, Kwitansi: p.NoKwitansi, Akun: akunOf(p.SubjekID).Nama, Tagihan: p.TagihanID, Jumlah: num(p.Jumlah), Metode: p.Metode, Ref: p.NoReferensi, Status: p.Status, Dibayar: p.TanggalBayar, Verifikator: p.VerifiedBy, Diverifikasi: p.VerifiedAt, Catatan: p.Catatan }))), 'Pembayaran');
+    const X = await needLib('xlsx'), k0 = S.ui.keu || {}, dariLap = !!el.closest('#v-a-laporan'), f = { ev: dariLap ? ((S.ui.lap || {}).ev || '') : (k0.ev || '') }, T = (S.a.Tagihan || []).filter(t => !f.ev || t.EventID === f.ev), wb = X.utils.book_new(), byT = {};
+    (S.a.Pembayaran || []).forEach(p => (byT[p.TagihanID] = byT[p.TagihanID] || []).push(p));
+    const tg = X.utils.json_to_sheet(T.length ? T.map(t => { const b = ringkasBukti(byT[t.ID]); return { ID: t.ID, Akun: akunOf(t.SubjekID).Nama, Event: (IX.ev[t.EventID] || {}).Nama || '', Tagihan: t.NamaTagihan, Kode: t.KodeTagihan, JumlahAsal: num(t.JumlahAsal), Potongan: num(t.Potongan), Jumlah: num(t.Jumlah), Alasan: t.AlasanPotongan, Status: t.Status, Terbit: t.TanggalTerbit, JatuhTempo: t.JatuhTempo, Lunas: t.TanggalLunas, 'Status Bukti': b.status, 'Tgl Bukti': b.tgl, 'Jumlah Bukti': b.n, [LK_BUKTI]: b.url }; }) : [{ Info: 'Tidak ada tagihan' }]);
+    xlsRapi(X, tg, LK_BUKTI); X.utils.book_append_sheet(wb, tg, 'Tagihan');
+    const PB = (S.a.Pembayaran || []).filter(p => !f.ev || tgOf(p.TagihanID).EventID === f.ev);
+    const pb = X.utils.json_to_sheet(PB.length ? PB.map(p => ({ ID: p.ID, Grup: p.GrupBayar, Kwitansi: p.NoKwitansi, Akun: akunOf(p.SubjekID).Nama, Tagihan: p.TagihanID, Jumlah: num(p.Jumlah), Metode: p.Metode, Ref: p.NoReferensi, Status: p.Status, Dibayar: p.TanggalBayar, Verifikator: p.VerifiedBy, Diverifikasi: p.VerifiedAt, Catatan: p.Catatan, [LK_BUKTI]: urlBukti(p.BuktiID) })) : [{ Info: 'Tidak ada pembayaran' }]);
+    xlsRapi(X, pb, LK_BUKTI); X.utils.book_append_sheet(wb, pb, 'Pembayaran');
+    const ev = f.ev ? (IX.ev[f.ev] || {}).Nama || f.ev : 'Semua event', info = X.utils.aoa_to_sheet([['Rekap keuangan — ' + (set('nama_situs') || SITE)], ['Event', ev], ['Jumlah tagihan', T.length], ['Jumlah pembayaran', PB.length], ['Diunduh', new Date().toLocaleString('id-ID') + ' oleh ' + (S.me.nama || S.me.email || '')], ['Kolom "' + LK_BUKTI + '"', 'Membuka berkas bukti yang diunggah peserta di Google Drive. Berkas tidak dipublikasikan demi privasi, jadi hanya akun Google yang punya akses ke folder "Bukti_Pembayaran" yang dapat membukanya (pemilik Drive atau akun yang dibagikan folder itu).'], ['Kosong?', 'Tagihan belum dibayar, atau dilunasi manual / lewat Lynk.id tanpa berkas bukti (lihat kolom "Status Bukti").'], ['Satu bukti, banyak tagihan', 'Satu bukti transfer dapat melunasi beberapa tagihan sekaligus; tautan yang sama muncul di tiap tagihan itu (kolom Grup di sheet Pembayaran).']]);
+    info['!cols'] = [{ wch: 28 }, { wch: 100 }]; X.utils.book_append_sheet(wb, info, 'Catatan');
     saveBlob(new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/octet-stream' }), 'Keuangan_' + today() + '.xlsx');
   } catch (x) { toast(x.message, 'bad'); } finally { d(); }
 };
@@ -4158,7 +4186,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.1';
+const FE_VER = '5.3.2';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {

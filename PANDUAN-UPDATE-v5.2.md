@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.1 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.2 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -468,3 +468,51 @@ Halaman utama kini memuat blok **Portofolio**: angka ringkas, **tiga event unggu
 | Berkas yang diminta revisi tidak bisa diperbaiki | Pastikan statusnya **Revisi** di menu Verifikasi Berkas, lalu minta peserta memuat ulang halaman (Ctrl+Shift+R) |
 | Pilihan mode tidak ada di Pengaturan | Frontend belum diperbarui → langkah 5 |
 | Blok Portofolio tidak tampil di beranda | Halaman disembunyikan di pengaturan, atau belum ada event selesai, arsip, maupun kurasi |
+
+
+---
+
+## M. v5.3.2 — Excel keuangan & tagihan memuat tautan bukti transfer
+
+### 1. Yang berubah
+Tombol **Excel** di **Keuangan & Tagihan** (dan kartu **Rekap keuangan** di **Laporan & Ekspor**) kini menghasilkan tiga lembar:
+
+| Lembar | Isi | Kolom baru |
+|--------|-----|------------|
+| **Tagihan** | Satu baris per tagihan (jumlah asal, potongan, status, jatuh tempo, tanggal lunas) | **Status Bukti**, **Tgl Bukti**, **Jumlah Bukti**, **Link Bukti Transfer** |
+| **Pembayaran** | Satu baris per pembayaran (grup, kwitansi, metode, status, verifikator) | **Link Bukti Transfer** |
+| **Catatan** | Event yang diekspor, jumlah baris, waktu unduh, dan penjelasan kolom tautan | — |
+
+Kolom **Link Bukti Transfer** berisi alamat berkas yang diunggah peserta di Google Drive. Sel tautan **bisa diklik** di Excel/LibreOffice (di Excel: klik, atau Ctrl+klik), dan alamatnya juga bisa disalin.
+
+### 2. Cara membaca
+- **Tagihan yang pernah ditolak lalu diunggah ulang** menampilkan bukti **terbaru yang masih berlaku** (terverifikasi → menunggu → ditolak). **Jumlah Bukti** menunjukkan berapa berkas berbeda yang pernah diunggah. Tiap berkas, termasuk yang ditolak, tetap punya baris sendiri dengan tautannya di lembar **Pembayaran**.
+- **Satu bukti untuk beberapa tagihan** (peserta melunasi sekaligus): tautan yang sama muncul di semua tagihan itu. Kolom **Grup** di lembar Pembayaran menunjukkan tagihan mana yang satu bukti.
+- **Tautan kosong** berarti memang tidak ada berkas: tagihan belum dibayar (**Status Bukti**: *Belum ada pembayaran*), atau dilunasi **manual** oleh Super Admin / lewat **Lynk.id** (**Status Bukti**: *Terverifikasi (tanpa berkas bukti — Manual)*).
+- Filter **event** dipakai: dari halaman Keuangan, mengikuti pilihan event di sana; dari halaman Laporan & Ekspor, mengikuti pilihan event di halaman itu.
+
+### 3. Siapa yang bisa membuka tautan
+Folder Drive **Bukti_Pembayaran** sengaja **tidak dipublikasikan** (berisi bukti transfer, nama, dan nomor rekening peserta). Karena itu tautan hanya terbuka untuk **akun Google yang punya akses ke folder itu**, yaitu pemilik Drive aplikasi.
+
+Bila Admin Keuangan memakai akun Google lain dan muncul halaman *"Perlu izin"*:
+1. Buka Google Drive pemilik aplikasi → folder **Penggerak_Olahraga_Indonesia** → **Bukti_Pembayaran**.
+2. Klik kanan → **Bagikan** → masukkan email Google Admin Keuangan → peran **Pelihat** → **Kirim**.
+3. Tautan di Excel langsung bisa dibuka. Cabut aksesnya dengan cara yang sama bila orang tersebut tidak lagi bertugas.
+
+Jangan mengubah folder itu menjadi *"Siapa saja yang memiliki link"*; itu membuka bukti transfer semua peserta. Tanpa akses Drive, bukti tetap bisa dilihat di panel admin (**Keuangan & Tagihan → Antrean verifikasi / Riwayat pembayaran → ikon gambar**).
+
+Hati-hati saat membagikan berkas Excel-nya: tautan tidak membuka berkas bagi orang tanpa izin Drive, tetapi isinya memuat nama akun, nominal, dan nomor referensi.
+
+### 4. Cara update dari 5.3.1
+1. **Supabase**: tidak ada perubahan SQL.
+2. **Apps Script**: ganti isi **`Rest.gs`** saja (hanya nomor versi), lalu **Terapkan → Kelola deployment → ✏ → Versi baru**. `?action=ping` harus `"versi":"5.3.2"`.
+3. **Frontend**: jalankan skrip `update-frontend` (atau timpa `index.html` dan `js/app.js`, lalu `git push`) → **Ctrl+Shift+R**. Perubahan fiturnya ada di frontend.
+4. Uji: **Keuangan & Tagihan → Excel**, buka berkas, lembar **Tagihan** → geser ke kolom paling kanan → klik satu **Link Bukti Transfer**.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Kolom **Link Bukti Transfer** tidak ada | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R |
+| Tautan membuka halaman **"Perlu izin"** | Akun Google yang dipakai belum punya akses ke folder **Bukti_Pembayaran** → bagian 3 |
+| Tautan kosong untuk tagihan yang sudah lunas | Dilunasi manual / lewat Lynk.id, jadi memang tanpa berkas (lihat **Status Bukti**) |
+| Berkas bukti tidak ditemukan (*"File not found"*) | Berkas dihapus dari Drive, atau folder dipindahkan ke akun lain. ID berkas tetap tercatat di lembar Pembayaran |
+| Tautan tampil sebagai teks biasa | Aplikasi tabel yang dipakai tidak mendukung tautan sel; salin alamatnya ke peramban |
