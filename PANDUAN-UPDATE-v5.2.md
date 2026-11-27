@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.0 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.1 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -413,3 +413,58 @@ Catatan:
 | Event di aplikasi tidak muncul di portofolio | Statusnya belum **Selesai** |
 | Entri arsip tidak tampil | Statusnya masih **Draf** |
 | Rata-rata nilai kosong | Nilai bukan angka, atau skala tidak diisi sedangkan nilai di atas 100 |
+
+---
+
+## L. v5.3.1 — Akun peserta tetap bisa masuk setelah pendaftaran ditutup (mode terbatas) + Portofolio di beranda
+
+### 1. Mode terbatas
+Setelah pendaftaran ditutup, peserta **tetap bisa login**, tetapi akunnya masuk **mode terbatas**. Pembatasan dijalankan **di server**, jadi tidak bisa ditembus dengan mengubah tampilan browser.
+
+**Kapan akun dianggap terbatas (mode Otomatis):** ada event yang sudah terbit (bukan draf), tetapi **tidak satu pun** yang pendaftarannya terbuka. Pendaftaran event dianggap terbuka bila statusnya bukan draf/selesai, saklar **Pendaftaran** menyala, dan batas tanggal pendaftaran belum lewat. Begitu ada event yang dibuka, semua akun otomatis kembali normal.
+
+| Yang tetap bisa | Yang ditutup |
+|-----------------|--------------|
+| Masuk, melihat ringkasan, status pengajuan, dan tagihan | Menambah atlet baru, impor Excel, menghapus atlet |
+| **Mengunduh ID card**, kwitansi, surat pernyataan, buku acara, dan handbook (menu Unduhan) | Mendaftarkan nomor baru |
+| **Mengajukan perubahan data atlet** (untuk semua atlet, bukan hanya yang sudah disahkan), melihat dan membatalkan pengajuan | Mengubah atlet secara langsung |
+| Memperbaiki berkas atlet yang **diminta direvisi panitia**, lalu mengirim revisi | Menambah, mengubah, atau menghapus official |
+| Membayar atau mengunggah bukti untuk **tagihan yang sudah terbit** | Mengubah profil akun (nama, wilayah, alamat) |
+| Mengganti kata sandi dan email login, serta menghapus akun (hanya bila tidak punya pengajuan aktif) | |
+
+Pengajuan perubahan data diperiksa panitia di menu **Perubahan Biodata**. Data atlet dan ID card berubah setelah disetujui.
+
+Catatan keputusan:
+- Pelunasan tagihan tetap dibuka agar pendaftaran yang sudah masuk tidak macet. Tagihan baru tidak terbit lagi karena pendaftaran baru ditutup.
+- Perubahan official setelah pendaftaran ditutup dilakukan lewat panitia.
+
+### 2. Pilihan mode (Super Admin)
+Panel admin → **Pengaturan** → **Akun peserta setelah pendaftaran ditutup**:
+
+| Pilihan | Artinya |
+|---------|---------|
+| **Otomatis** (bawaan) | Terbatas saat semua pendaftaran ditutup, normal saat ada event yang dibuka |
+| **Selalu normal** | Tidak ada pembatasan, mis. memberi peserta waktu tambahan melengkapi data |
+| **Selalu terbatas** | Dibatasi walau ada pendaftaran terbuka, mis. saat pengundian atau hari pertandingan |
+
+Yang peserta lihat: pita **"Pendaftaran sudah ditutup — akun dalam mode terbatas"** di halaman Akun Saya, tombol tambah/ubah/hapus yang ditutup disembunyikan, tombol **Ubah / berkas** berganti menjadi **Ajukan perubahan**, dan halaman masuk memuat penjelasan bahwa peserta lama tetap bisa masuk. Akun baru tetap bisa dibuat, tetapi belum bisa dipakai mendaftar sampai ada event yang dibuka.
+
+### 3. Portofolio di beranda
+Halaman utama kini memuat blok **Portofolio**: angka ringkas, **tiga event unggulan atau terbaru**, nilai kurasi terakhir, dan tombol **Lihat portofolio lengkap**. Blok memakai data yang sama dengan halaman Portofolio (menu **Portofolio & Profil**). Bila pada tab **Profil & branding** pilihan **Halaman Portofolio di situs** diubah ke *Sembunyikan*, blok di beranda ikut hilang. Bila belum ada data apa pun, blok tidak tampil.
+
+### 4. Cara update dari 5.3.0
+1. **Supabase** (bila dipakai): jalankan ulang `SETUP_SUPABASE.sql` v5.3.1. Perubahannya hanya daftar pengaturan yang boleh dibaca publik (`akun_mode`). **Kerjakan sebelum langkah 2.**
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Fitur52.gs`**, **`Rest.gs`**.
+3. `setupAppEnvironment` **tidak perlu** dijalankan (tidak ada sheet atau kolom baru).
+4. **Terapkan → Kelola deployment → ✏ → Versi baru**; `?action=ping` harus `"versi":"5.3.1"`.
+5. **Frontend**: jalankan skrip `update-frontend` (atau timpa `index.html` dan `js/app.js`, lalu `git push`) → Ctrl+Shift+R.
+6. Uji: tutup pendaftaran semua event (atau pilih mode *Selalu terbatas*), masuk sebagai akun peserta, lalu pastikan pita muncul dan tombol **Tambah atlet** hilang. Kembalikan setelah selesai menguji.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Peserta masih bisa menambah atlet padahal pendaftaran ditutup | Masih ada event lain yang pendaftarannya terbuka (mode Otomatis), atau pilihan mode **Selalu normal**. Cek tab Event atau pilih **Selalu terbatas** |
+| Peserta terbatas padahal ada event yang dibuka | Batas tanggal pendaftaran event itu sudah lewat atau saklarnya mati, atau mode diset **Selalu terbatas** |
+| Peserta melihat pesan "Pendaftaran sudah ditutup…" saat menyimpan | Pembatasan bekerja. Arahkan peserta memakai tombol **Ajukan perubahan** |
+| Berkas yang diminta revisi tidak bisa diperbaiki | Pastikan statusnya **Revisi** di menu Verifikasi Berkas, lalu minta peserta memuat ulang halaman (Ctrl+Shift+R) |
+| Pilihan mode tidak ada di Pengaturan | Frontend belum diperbarui → langkah 5 |
+| Blok Portofolio tidak tampil di beranda | Halaman disembunyikan di pengaturan, atau belum ada event selesai, arsip, maupun kurasi |

@@ -473,7 +473,7 @@ function ubahBerkas_() {
 function akUbahAjukan_(akun, d) {
   const semua = readSheet_('Peserta'), lama = semua.filter(function (p) { return p.ID === d.pesertaId && p.AkunID === akun.ID; })[0];
   if (!lama) return fail_('Data atlet tidak ditemukan.');
-  if (!atletTerkunci_(lama.ID)) return fail_('Atlet ini belum disahkan — ubah langsung lewat tombol "Ubah / berkas".');
+  if (!atletTerkunci_(lama.ID) && !akunTerbatas_()) return fail_('Atlet ini belum disahkan — ubah langsung lewat tombol "Ubah / berkas".');
   if (readSheet_('UbahData').some(function (u) { return u.PesertaID === lama.ID && u.Status === 'menunggu'; })) return fail_('Masih ada pengajuan perubahan untuk atlet ini yang menunggu pemeriksaan panitia.');
   const alasan = cleanMulti_(d.alasan, 500); if (alasan.length < 5) return fail_('Tuliskan alasan / keterangan perubahan.');
   if (!rateLimit_('ubah_' + akun.ID, 20, 3600)) return fail_('Terlalu banyak pengajuan. Coba lagi nanti.');

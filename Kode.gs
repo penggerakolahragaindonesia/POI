@@ -81,7 +81,7 @@ const KOLOM_PANJANG = ['Isi', 'Bio', 'Deskripsi', 'Pedoman', 'Syarat', 'Catatan'
 const KOLOM_URL = ['Foto', 'Gambar', 'Poster', 'Url', 'Logo'];
 const SETTING_PUBLIK = ['info_rekening','dok_wajib','kelompok_kelas','wilayah_list','nama_situs','tagline','logo_url','kontak_email','kontak_wa','kontak_telp','alamat_sekretariat','jam_layanan','teks_transportasi','faq_json','poin_emas','poin_perak','poin_perunggu','poin_partisipasi','footer_teks','instagram','youtube','pengumuman','tentang_teks','visi_misi','legalitas','kontak_kerjasama','url_verifikasi','ttd_nama','ttd_jabatan','ttd_kota','tiktok','tahun_berdiri',
   'logo_cfg','sert_tpl','idcard_foto','lynk_aktif','lynk_url','lynk_info',
-  'porto_aktif','porto_judul','porto_ringkas','porto_layanan','porto_sorotan','porto_cover','porto_cta'];
+  'porto_aktif','porto_judul','porto_ringkas','porto_layanan','porto_sorotan','porto_cover','porto_cta','akun_mode'];
 const SETTING_ADMIN = SETTING_PUBLIK.concat(['email_nama_pengirim', 'email_notifikasi', 'lynk_mode', 'sb_batas_mb']);
 
 // ════════════════════════════════════════════════════════
@@ -1395,6 +1395,29 @@ function dokWajib_() { return String(settingsMap_().dok_wajib || DOK_WAJIB_DEFAU
 function tandaiUnggahan_(fileId, akunId) { CacheService.getScriptCache().put('up_' + fileId, akunId, 21600); }
 function milikAkun_(fileId, akunId, lama) { return !fileId || fileId === lama || CacheService.getScriptCache().get('up_' + fileId) === akunId; }
 
+/** Pendaftaran satu event terbuka? Aturan sama dengan klien (regOpen): status, saklar, dan batas tanggal. */
+function regTerbuka_(ev) { return !!ev && ev.Status !== 'draft' && ev.Status !== 'selesai' && ev.DaftarBuka === 'TRUE' && (!ev.DaftarSampai || todayStr_() <= String(ev.DaftarSampai).slice(0, 10)); }
+/** Mode akun peserta setelah pendaftaran ditutup. 'otomatis' = terbatas bila ada event terbit tetapi tidak satu pun yang membuka pendaftaran. */
+function akunTerbatas_() {
+  const m = String(settingsMap_().akun_mode || 'otomatis');
+  if (m === 'normal') return false; if (m === 'terbatas') return true;
+  const ev = readSheet_('Event').filter(function (e) { return e.Status !== 'draft'; });
+  return ev.length > 0 && !ev.some(regTerbuka_);
+}
+/** Aksi yang tetap boleh saat mode terbatas: unduh berkas/ID card/kwitansi, pengajuan perubahan data, pelunasan tagihan berjalan, dan keamanan akun. */
+const AKSI_TERBATAS = ['load', 'upload', 'idcards', 'idphotos', 'tagihan', 'kwitansi', 'bayar', 'ubahAjukan', 'ubahBatal', 'revisiKirim', 'password', 'email', 'hapus', 'logout'];
+/** Atlet yang berkasnya sedang diminta panitia untuk direvisi — boleh diperbaiki langsung agar verifikasi tidak macet. */
+function atletRevisi_(akunId, pid) {
+  const ids = {}; readSheet_('Pengajuan').forEach(function (g) { if (g.AkunID === akunId && (g.StatusBerkas === 'revisi' || g.Status === 'revisi')) ids[g.ID] = 1; });
+  return Object.keys(ids).length > 0 && readSheet_('Pendaftaran').some(function (r) { return r.PesertaID === pid && ids[r.PengajuanID]; });
+}
+function gerbangTerbatas_(action, akun, d) {
+  if (AKSI_TERBATAS.indexOf(action) >= 0) return null;
+  if (action === 'atletSave' && d && d.ID && atletRevisi_(akun.ID, d.ID)) return null;
+  const kunci = action === 'atletSave' && d && d.ID ? ' Untuk mengubah data atlet, gunakan tombol "Ajukan perubahan".' : '';
+  return fail_('Pendaftaran sudah ditutup. Akun Anda dalam mode terbatas: hanya dapat mengunduh berkas, ID card, dan kwitansi, serta mengajukan perubahan data atlet.' + kunci, { code: 'TUTUP' });
+}
+
 function akunApi(action, token, data) {
   try {
     _MEMO = {}; _TOUCH = {}; _RAW = {}; data = data || {};
@@ -1406,6 +1429,7 @@ function akunApi(action, token, data) {
     if (!akun || akun.Status !== 'aktif') return fail_('Akun tidak aktif. Hubungi panitia.', { code: 'AUTH' });
     const R = { password: akPassword_, email: akEmail_, hapus: akHapus_, idcards: akIdCards_, idphotos: akIdPhotos_, load: akLoad_, profile: akProfile_, upload: akUpload_, atletSave: akAtletSave_, atletDel: akAtletDel_, offSave: akOffSave_, offDel: akOffDel_, submit: akSubmit_, tagihan: akTagihan_, bayar: akBayar_, kwitansi: akKwitansi_, atletBulk: akAtletBulk_, revisiKirim: akRevisiKirim_, ubahAjukan: function (a, x) { return akUbahAjukan_(a, x); }, ubahBatal: function (a, x) { return akUbahBatal_(a, x); }, logout: function () { revokeAll_(akun.ID); return ok_(null, 'Keluar.'); } };
     if (!R[action]) return fail_('Aksi tidak dikenal.');
+    if (action !== 'load' && akunTerbatas_()) { const gal = gerbangTerbatas_(action, akun, data); if (gal) return gal; }
     if (['load', 'upload', 'logout', 'idphotos', 'tagihan', 'kwitansi'].indexOf(action) >= 0) return R[action](akun, data);
     const lock = kunciScript_(); lock.waitLock(25000);
     let res; try { res = R[action](akun, data); } finally { lock.releaseLock(); }
@@ -1474,7 +1498,7 @@ function akLoad_(akun) {
   return ok_({ akun: akunAman_(akun), atlet: atlet, official: readSheet_('Official').filter(function (o) { return o.AkunID === akun.ID; }),
     pengajuan: readSheet_('Pengajuan').filter(function (o) { return o.AkunID === akun.ID; }), pendaftaran: readSheet_('Pendaftaran').filter(function (o) { return o.AkunID === akun.ID; }), dokWajib: dokWajib_(),
     tagihan: readSheet_('Tagihan').filter(function (t) { return t.SubjekID === akun.ID; }), pembayaran: readSheet_('Pembayaran').filter(function (b) { return b.SubjekID === akun.ID; }),
-    ubah: readSheet_('UbahData').filter(function (u) { return u.AkunID === akun.ID; }) });
+    ubah: readSheet_('UbahData').filter(function (u) { return u.AkunID === akun.ID; }), batas: akunTerbatas_() });
 }
 function akProfile_(akun, d) {
   const namaLama = akun.Nama, wilLama = akun.Wilayah;

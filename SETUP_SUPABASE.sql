@@ -1,5 +1,5 @@
 -- =====================================================================
--- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.3.0 (Pola Hybrid)
+-- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.3.1 (Pola Hybrid)
 -- ---------------------------------------------------------------------
 -- Cara pakai: Supabase → SQL Editor → New query → tempel SELURUH isi → Run.
 -- Aman dijalankan berulang kali (idempoten): tidak menghapus tabel/data.
@@ -736,7 +736,7 @@ revoke all on table public."Pengaturan" from anon, authenticated;
 grant all on table public."Pengaturan" to service_role;
 drop policy if exists "baca_publik" on public."Pengaturan";
 grant select on table public."Pengaturan" to anon, authenticated;
-create policy "baca_publik" on public."Pengaturan" for select to anon, authenticated using ("Key" = any (array['info_rekening', 'dok_wajib', 'kelompok_kelas', 'wilayah_list', 'nama_situs', 'tagline', 'logo_url', 'kontak_email', 'kontak_wa', 'kontak_telp', 'alamat_sekretariat', 'jam_layanan', 'teks_transportasi', 'faq_json', 'poin_emas', 'poin_perak', 'poin_perunggu', 'poin_partisipasi', 'footer_teks', 'instagram', 'youtube', 'pengumuman', 'tentang_teks', 'visi_misi', 'legalitas', 'kontak_kerjasama', 'url_verifikasi', 'ttd_nama', 'ttd_jabatan', 'ttd_kota', 'tiktok', 'tahun_berdiri', 'logo_cfg', 'sert_tpl', 'idcard_foto', 'lynk_aktif', 'lynk_url', 'lynk_info', 'porto_aktif', 'porto_judul', 'porto_ringkas', 'porto_layanan', 'porto_sorotan', 'porto_cover', 'porto_cta']));
+create policy "baca_publik" on public."Pengaturan" for select to anon, authenticated using ("Key" = any (array['info_rekening', 'dok_wajib', 'kelompok_kelas', 'wilayah_list', 'nama_situs', 'tagline', 'logo_url', 'kontak_email', 'kontak_wa', 'kontak_telp', 'alamat_sekretariat', 'jam_layanan', 'teks_transportasi', 'faq_json', 'poin_emas', 'poin_perak', 'poin_perunggu', 'poin_partisipasi', 'footer_teks', 'instagram', 'youtube', 'pengumuman', 'tentang_teks', 'visi_misi', 'legalitas', 'kontak_kerjasama', 'url_verifikasi', 'ttd_nama', 'ttd_jabatan', 'ttd_kota', 'tiktok', 'tahun_berdiri', 'logo_cfg', 'sert_tpl', 'idcard_foto', 'lynk_aktif', 'lynk_url', 'lynk_info', 'porto_aktif', 'porto_judul', 'porto_ringkas', 'porto_layanan', 'porto_sorotan', 'porto_cover', 'porto_cta', 'akun_mode']));
 do $$ begin execute format('grant usage, select on sequence %s to service_role', pg_get_serial_sequence('public."Pengaturan"', '_urut')); end $$;
 
 alter table public."Pesan" enable row level security;
@@ -978,7 +978,7 @@ begin
     hasil := hasil || jsonb_build_object(t, n);
   end loop;
   select jsonb_build_object('ver', "Ver", 'diperbarui', "Diperbarui") into snap from public."BootCache" where "Kunci" = 'pub';
-  return jsonb_build_object('versi', '5.3.0', 'tabel', hasil, 'snapshot', snap);
+  return jsonb_build_object('versi', '5.3.1', 'tabel', hasil, 'snapshot', snap);
 end $$;
 
 -- v5.2: ukuran database & penyimpanan (panel Sistem → Penyimpanan)

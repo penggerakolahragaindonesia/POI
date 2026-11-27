@@ -1,6 +1,6 @@
 # Penggerak Olahraga Indonesia v5 — Panduan Instalasi & Operasional
 
-Versi 5.3.0. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
+Versi 5.3.1. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
 
 > Panduan interaktif (tombol salin nama & isi tiap berkas, centang kemajuan) tersedia sebagai halaman terpisah. Dokumen ini adalah versi lengkapnya.
 
@@ -67,7 +67,7 @@ penggerak-olahraga-v5/
 4. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** → izinkan akses (Lanjutan → Buka … (tidak aman) → Izinkan). Tunggu log `✅ Setup selesai.`
 5. **Catat kata sandi darurat** yang tampil sekali di log (`🔐 AKSES DARURAT`). Hilang? Jalankan `resetAksesDarurat`.
 6. **Deploy → Deployment baru → Aplikasi web** · Jalankan sebagai **Saya** · Akses **Siapa saja** → salin URL `/exec`.
-7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.3.0",…`
+7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.3.1",…`
 
 `setupAppEnvironment` aman dijalankan ulang: tidak menimpa rahasia, spreadsheet, atau data yang sudah ada.
 
@@ -115,7 +115,8 @@ penggerak-olahraga-v5/
 4. **Admin & Akses** → tambah panitia: Super Admin · Verifikator Berkas · Operator Skor (FOP) · Admin Keuangan.
 5. **Pengaturan**: nama situs, kontak, info rekening, email notifikasi. **Event, Cabor & Nomor**: buat event + generator nomor.
 6. **Portofolio & Profil** (opsional, Super Admin): isi profil, event yang pernah diselenggarakan, dan riwayat nilai kurasi. Hasilnya tampil di menu **Lainnya → Portofolio** pada situs publik.
-7. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
+7. **Akun peserta setelah pendaftaran ditutup**: di **Pengaturan** pilih *Otomatis* (disarankan), *Selalu normal*, atau *Selalu terbatas*. Dalam mode terbatas peserta tetap bisa masuk untuk mengunduh berkas/ID card dan mengajukan perubahan data, tetapi tidak bisa menambah atlet atau mendaftar nomor baru.
+8. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
 
 ---
 
