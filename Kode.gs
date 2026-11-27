@@ -549,6 +549,8 @@ const API = {
   'file.get':      { roles: ['super', 'pengecek', 'keuangan'], fn: apiFileGet_ },
   'file.thumbs':   { roles: ['super', 'pengecek', 'keuangan'], fn: apiFileThumbs_ },
   'akun.info':     { roles: ['super'], fn: apiAkunInfo_ },
+  'akun.rekap':    { roles: ['super'], fn: function (c, d) { return apiAkunRekap_(c, d); } },
+  'akun.berkas':   { roles: ['super'], fn: function (c, d) { return apiAkunBerkas_(c, d); }, audit: true },
   'akun.save':     { roles: ['super'], fn: apiAkunSave_, write: true, audit: true },
   'akun.reset':    { roles: ['super'], fn: apiAkunReset_, write: true, audit: true },
   'akun.delete':   { roles: ['super'], fn: apiAkunDelete_, write: true, audit: true },

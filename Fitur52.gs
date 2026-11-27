@@ -593,3 +593,47 @@ function cekAnggotaLuar_(k, p, luar, setuju) {
   if (!setuju) errs.push(tag + ': centang pernyataan bahwa semua anggota tim berasal dari sekolah yang sama (' + namaSekolah_(p) + ').');
   return { errs: errs, label: 'Luar [' + namaSekolah_(p) + ']: ' + lain.map(function (x) { return x.nama + ' (Kls ' + x.kelas + ')'; }).join('; ') };
 }
+
+// ════════════════════════════════════════════════════════
+// v5.3.3 — Super Admin: semua atlet & berkas per akun peserta
+// Dibaca langsung dari seluruh data, jadi lengkap walau panel admin sedang dibatasi per event.
+// ════════════════════════════════════════════════════════
+/** ID berkas Drive milik satu atlet: pas foto + semua dokumen di kolom Dok. */
+function berkasPeserta_(p) {
+  const out = []; if (p.Foto) out.push(p.Foto);
+  try { const d = JSON.parse(p.Dok || '{}') || {}; Object.keys(d).forEach(function (k) { if (d[k] && out.indexOf(d[k]) < 0) out.push(d[k]); }); } catch (e) {}
+  return out;
+}
+/** Hitungan per akun untuk daftar Akun Peserta: atlet, official, pengajuan, pendaftaran nomor, dan berkas terunggah. */
+function apiAkunRekap_(ctx, d) {
+  const r = {}, g = function (id) { return r[id] || (r[id] = { atlet: 0, official: 0, pengajuan: 0, menunggu: 0, disetujui: 0, ditolak: 0, pendaftaran: 0, bayar: 0, _b: {} }); };
+  readSheet_('Peserta').forEach(function (p) { if (!p.AkunID) return; const x = g(p.AkunID); x.atlet++; berkasPeserta_(p).forEach(function (i) { x._b[i] = 1; }); });
+  readSheet_('Official').forEach(function (o) { if (!o.AkunID) return; const x = g(o.AkunID); x.official++; if (o.Foto) x._b[o.Foto] = 1; });
+  readSheet_('Pengajuan').forEach(function (q) { if (!q.AkunID) return; const x = g(q.AkunID); x.pengajuan++; if (q.Status === 'menunggu' || q.Status === 'disetujui' || q.Status === 'ditolak') x[q.Status]++; });
+  readSheet_('Pendaftaran').forEach(function (q) { if (q.AkunID) g(q.AkunID).pendaftaran++; });
+  readSheet_('Pembayaran').forEach(function (b) { if (!b.SubjekID) return; const x = g(b.SubjekID); x.bayar++; if (b.BuktiID) x._b[b.BuktiID] = 1; });
+  let sudah = 0;
+  Object.keys(r).forEach(function (id) { const x = r[id]; x.berkas = Object.keys(x._b).length; delete x._b; if (x.pengajuan > 0 || x.pendaftaran > 0) sudah++; });
+  return ok_({ rekap: r, sudahDaftar: sudah });
+}
+/** Semua atlet, official, pendaftaran, tagihan, pembayaran, dan ID berkas milik satu akun. Dicatat di Log (berisi data pribadi). */
+function apiAkunBerkas_(ctx, d) {
+  const a = readSheet_('Akun').filter(function (x) { return x.ID === String(d.id || ''); })[0]; if (!a) return fail_('Akun tidak ditemukan.');
+  const atlet = readSheet_('Peserta').filter(function (p) { return p.AkunID === a.ID; }).map(function (p) {
+    return { ID: p.ID, Nama: p.Nama, JK: p.JK, TglLahir: p.TglLahir, TempatLahir: p.TempatLahir, NIK: p.NIK, NISN: p.NISN, NIKKenshi: p.NIKKenshi, NoKTA: p.NoKTA, Telp: p.Telp, NamaOrtu: p.NamaOrtu, TelpOrtu: p.TelpOrtu,
+      Tingkat: p.Tingkat, Kelas: p.Kelas, Sabuk: p.Sabuk, SekolahNama: p.SekolahNama, DojoNama: p.DojoNama, Wilayah: p.Wilayah, Foto: p.Foto, Dok: p.Dok || '{}' };
+  });
+  const official = readSheet_('Official').filter(function (o) { return o.AkunID === a.ID; }).map(function (o) { return { ID: o.ID, Nama: o.Nama, WA: o.WA, Jabatan: o.Jabatan, Foto: o.Foto }; });
+  const pengajuan = readSheet_('Pengajuan').filter(function (q) { return q.AkunID === a.ID; }).map(function (q) {
+    return { ID: q.ID, EventID: q.EventID, JumlahAtlet: q.JumlahAtlet, Nominal: q.Nominal, Status: q.Status, StatusBerkas: q.StatusBerkas, StatusBayar: q.StatusBayar, Waktu: q.Waktu, Catatan: q.Catatan, OfficialIDs: q.OfficialIDs, Bukti: q.Bukti };
+  });
+  const pendaftaran = readSheet_('Pendaftaran').filter(function (q) { return q.AkunID === a.ID; }).map(function (q) { return { ID: q.ID, EventID: q.EventID, PesertaID: q.PesertaID, KategoriIDs: q.KategoriIDs, Status: q.Status, PengajuanID: q.PengajuanID }; });
+  const tagihan = readSheet_('Tagihan').filter(function (t) { return t.SubjekID === a.ID; }).map(function (t) { return { ID: t.ID, EventID: t.EventID, NamaTagihan: t.NamaTagihan, Jumlah: t.Jumlah, Status: t.Status, JatuhTempo: t.JatuhTempo, PengajuanID: t.PengajuanID }; });
+  const pembayaran = readSheet_('Pembayaran').filter(function (b) { return b.SubjekID === a.ID; }).map(function (b) {
+    return { ID: b.ID, TagihanID: b.TagihanID, Jumlah: b.Jumlah, Metode: b.Metode, NoReferensi: b.NoReferensi, Status: b.Status, TanggalBayar: b.TanggalBayar, BuktiID: b.BuktiID, GrupBayar: b.GrupBayar, NoKwitansi: b.NoKwitansi, Catatan: b.Catatan };
+  });
+  const evId = {}; pengajuan.concat(pendaftaran, tagihan).forEach(function (x) { if (x.EventID) evId[x.EventID] = 1; });
+  const event = {}; readSheet_('Event').forEach(function (e) { if (evId[e.ID]) event[e.ID] = { Nama: e.Nama, Kode: e.Kode }; });
+  catat_(ctx, 'Akun:' + a.ID, 'lihat atlet & berkas ' + a.Nama + ' (' + atlet.length + ' atlet, ' + official.length + ' official)');
+  return ok_({ akun: akunAman_(a), atlet: atlet, official: official, pengajuan: pengajuan, pendaftaran: pendaftaran, tagihan: tagihan, pembayaran: pembayaran, event: event });
+}

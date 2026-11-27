@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.2 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.3 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -516,3 +516,56 @@ Hati-hati saat membagikan berkas Excel-nya: tautan tidak membuka berkas bagi ora
 | Tautan kosong untuk tagihan yang sudah lunas | Dilunasi manual / lewat Lynk.id, jadi memang tanpa berkas (lihat **Status Bukti**) |
 | Berkas bukti tidak ditemukan (*"File not found"*) | Berkas dihapus dari Drive, atau folder dipindahkan ke akun lain. ID berkas tetap tercatat di lembar Pembayaran |
 | Tautan tampil sebagai teks biasa | Aplikasi tabel yang dipakai tidak mendukung tautan sel; salin alamatnya ke peramban |
+
+
+---
+
+## N. v5.3.3 — Super Admin bisa melihat semua atlet & berkas per akun peserta
+
+### 1. Yang berubah
+Di **Akun Peserta** (khusus **Super Admin**) kini ada:
+
+| Bagian | Fungsi |
+|--------|--------|
+| Kartu **Sudah mendaftar** | Jumlah akun yang sudah punya pengajuan atau pendaftaran nomor pertandingan |
+| Filter **Semua pendaftaran** | Pilih **Sudah mendaftar** / **Belum mendaftar** (digabung dengan pencarian, jenis, dan status akun) |
+| Kolom **Berkas** | Jumlah berkas unik yang diunggah akun itu (foto & dokumen atlet, foto official, bukti transfer) |
+| Tombol **Atlet & berkas** | Membuka halaman rincian satu akun |
+
+Halaman rincian akun punya tiga tab:
+
+- **Atlet** — satu kartu per atlet: nama, jenis kelamin, tempat & tanggal lahir (beserta umur), NIK, NISN, NIK kenshi, No. KTA, tingkat/kelas, sabuk, sekolah, dojo, wilayah, No. WhatsApp, orang tua/wali, event & jumlah nomor yang didaftarkan, status verifikasi, serta penanda **Berkas lengkap** / **Kurang N berkas**. Klik **Lihat berkas** untuk memuat pas foto, akta, KK, rapor, surat pernyataan, dan dokumen lain. Klik satu berkas untuk membukanya layar penuh (panah kiri/kanan untuk berpindah, **Unduh asli**, **Buka di tab baru**). Tombol **Buka semua berkas** membuka seluruh berkas atlet yang tampil dalam satu penampil berurutan, termasuk kartu yang belum dibuka. Ada kolom cari (nama, NIK, NISN, No. KTA, sekolah/dojo) dan filter **Berkas lengkap / belum lengkap**.
+- **Official** — nama, jabatan, WhatsApp, dan foto official.
+- **Pengajuan & pembayaran** — pengajuan pendaftaran (event, jumlah atlet, nominal, status berkas & bayar, bukti), tagihan, dan pembayaran lengkap dengan tombol **Lihat bukti**.
+
+Tombol yang sama juga ada di jendela **Kelola** akun (**Lihat semua atlet & berkas akun ini**).
+
+### 2. Cara memakai
+1. Masuk sebagai Super Admin → **Akun Peserta**.
+2. Pilih filter **Sudah mendaftar** bila hanya ingin akun yang sudah mendaftar.
+3. Klik **Atlet & berkas** pada akun yang dituju.
+4. Cari atlet, klik **Lihat berkas**, lalu klik berkas untuk memeriksanya. Bila ada **Kurang N berkas**, hubungi akun lewat WhatsApp/email di bagian atas halaman.
+5. **Akun peserta** (di atas halaman) membawa Anda kembali ke daftar.
+
+### 3. Hal yang perlu diketahui
+- Datanya **lengkap walau panel dibatasi per event**: halaman ini membaca langsung seluruh data akun itu, bukan data panel yang sedang dimuat.
+- **Hanya Super Admin.** Verifikator, Operator Skor, dan Admin Keuangan tidak bisa membuka halaman ini (server menolak, bukan sekadar menyembunyikan tombol). Mereka tetap memeriksa berkas lewat **Verifikasi Berkas**.
+- **Setiap pembukaan dicatat** di **Log** ("lihat atlet & berkas …" beserta nama akun). Halaman ini menampilkan data pribadi (NIK, NISN, kontak orang tua); buka seperlunya.
+- Berkas **tetap privat di Google Drive**. Pratinjau dan unduhan lewat aplikasi, tanpa membuat tautan publik.
+- Kata sandi akun tidak pernah ikut dikirim ke halaman ini.
+- Jumlah **Berkas** menghitung berkas unik. Satu bukti transfer yang dipakai beberapa tagihan dihitung satu.
+- Pratinjau berkas baru dimuat saat Anda membuka kartu atlet, jadi halaman tetap ringan walau satu akun memiliki puluhan atlet.
+
+### 4. Cara update dari 5.3.2
+1. **Supabase**: tidak ada perubahan SQL.
+2. **Apps Script**: ganti isi tiga berkas — **`Kode.gs`**, **`Fitur52.gs`**, **`Rest.gs`** — lalu **Terapkan → Kelola deployment → ✏ → Versi baru**. `?action=ping` harus `"versi":"5.3.3"`.
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, dan `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+4. Uji: **Akun Peserta** → klik **Atlet & berkas** pada akun yang sudah mendaftar → buka satu kartu atlet dan klik salah satu berkas.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Tidak ada tombol **Atlet & berkas** / kartu **Sudah mendaftar** | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R |
+| Halaman rincian menampilkan *"Aksi tidak dikenal"* atau *"Gagal memuat"* | Backend belum diperbarui (cek ketiga berkas di langkah 2 dan **Versi baru** pada deployment) |
+| Kolom **Berkas** menampilkan **…** terus | Backend lama belum mengenal `akun.rekap`; daftar tetap bisa dipakai. Perbarui backend |
+| Pratinjau berkas kosong / ikon dokumen | Berkas PDF atau baru diunggah: Drive butuh beberapa menit membuat pratinjau. Pakai **Buka di tab baru** atau **Unduh asli** |
+| Atlet muncul tapi berkasnya **Kurang N berkas** | Akun belum mengunggah dokumen wajib (daftar berkas wajib diatur di **Pengaturan** → kolom **Berkas wajib atlet**) |
