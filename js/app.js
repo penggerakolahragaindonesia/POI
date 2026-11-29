@@ -3830,7 +3830,17 @@ async function sertTplPdf(g) {
   return W >= H ? pdfCanvas(cv, 297, 210) : pdfCanvas(cv, 210, 297);
 }
 const TPL_JENIS_L = [['umum', 'Semua jenis (prestasi & partisipasi)'], ['prestasi', 'Khusus prestasi (juara)'], ['partisipasi', 'Khusus partisipasi (peserta)']];
-const contohSert = ev => ({ no: 'SRT-CONTOH-00001', kode: 'CONTOH', jenis: S.tpe.contoh || 'prestasi', nama: 'Nama Atlet Contoh', instansi: 'SMP Negeri 1 Contoh', event: (ev && ev.Nama) || 'Kejuaraan Contoh 2026', tempat: (ev && ev.Lokasi) || 'GOR Contoh', tanggal: (ev && ev.TglMulai) || today(), tanggalAkhir: (ev && ev.TglSelesai) || '', nomor: 'Kata Perorangan Putra', cabor: 'Shorinji Kempo', peringkat: '1', terbit: today(), ttdKota: set('ttd_kota') || 'Jakarta', evId: ev ? ev.ID : '' });
+function tpeContohOpsi() {
+  const T = S.tpe, o = [['prestasi', 'Contoh: juara'], ['partisipasi', 'Contoh: peserta']];
+  (S.a.Sertifikat || []).filter(s => !s.FileID && (!T.ev || s.EventID === T.ev) && (T.jenis === 'umum' || s.Jenis === T.jenis)).sort((a, b) => String(b.Terbit).localeCompare(String(a.Terbit)) || String(b.NoSertifikat).localeCompare(String(a.NoSertifikat))).slice(0, 25)
+    .forEach(s => { const p = (S.a.Peserta || []).find(x => x.ID === s.PesertaID) || {}; o.push(['real:' + s.ID, 'Asli: ' + (p.Nama || s.PesertaID) + ' — ' + (s.Jenis === 'prestasi' ? 'juara ' + (s.Peringkat || '') : 'peserta')]); });
+  return o;
+}
+function contohSert(ev) {
+  const c = S.tpe.contoh || 'prestasi';
+  if (/^real:/.test(c)) { const s = (S.a.Sertifikat || []).find(x => x.ID === c.slice(5)); if (s) return Object.assign(sertData(s), { tpl: null }); }
+  return { no: 'SRT-' + (String((ev && ev.Kode) || 'EVENT').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'EVENT') + '-00001', kode: 'CONTOH', jenis: c === 'partisipasi' ? 'partisipasi' : 'prestasi', nama: 'Nama Atlet Contoh', instansi: 'SMP Negeri 1 Contoh', event: (ev && ev.Nama) || 'Kejuaraan Contoh 2026', tempat: (ev && ev.Lokasi) || 'GOR Contoh', tanggal: (ev && ev.TglMulai) || today(), tanggalAkhir: (ev && ev.TglSelesai) || '', nomor: 'Kata Perorangan Putra', cabor: 'Shorinji Kempo', peringkat: '1', terbit: today(), ttdKota: set('ttd_kota') || 'Jakarta', evId: ev ? ev.ID : '' };
+}
 S.tpe = null;
 function tpeMuat() {
   const T = S.tpe, o = (jsonSet('sert_tpl', {})[T.ev || '_'] || {})[T.jenis];
@@ -3843,20 +3853,24 @@ ROUTES['a-sertpl'] = {
     if (!S.tpe) { S.tpe = { ev: '', jenis: 'umum', sel: 'nama', contoh: 'prestasi' }; tpeMuat(); }
     const T = S.tpe, f = T.tata[T.sel], semua = jsonSet('sert_tpl', {}), ev = (S.a.Event || []).find(e => e.ID === T.ev);
     const daftar = Object.keys(semua).flatMap(e => Object.keys(semua[e]).map(j => [e, j]));
-    el.innerHTML = '<div class="adm-h"><div><h1>Template sertifikat per kejuaraan</h1><div class="muted">Unggah desain sertifikat Anda (gambar), lalu atur letak nama, predikat, nomor, dan QR. Sistem mengisi data tiap atlet otomatis.</div></div><div class="adm-actions">' + (T.fileId ? '<button class="btn-sk btn-ghost" data-act="tpeHapus">' + ic('trash3') + ' Hapus template</button>' : '') + '<button class="btn-sk btn-ghost" data-act="tpeUji"' + (T.img ? '' : ' disabled') + '>' + ic('file-earmark-pdf') + ' Uji PDF</button><button class="btn-sk btn-red" data-act="tpeSimpan"' + (T.img && (T.ubah || T.file) ? '' : ' disabled') + '>' + ic('check-lg') + ' Simpan template</button></div></div>' +
-      '<div class="card-sk" style="margin-bottom:14px"><div class="grid g3"><div class="fld"><label for="tpEv">Kejuaraan</label><select id="tpEv" class="in" data-ch="tpeF" data-k="ev">' + selOpts(evPilihan(), T.ev, 'Semua kejuaraan (bawaan)') + '</select></div><div class="fld"><label for="tpJ">Dipakai untuk</label><select id="tpJ" class="in" data-ch="tpeF" data-k="jenis">' + selOpts(TPL_JENIS_L, T.jenis, '') + '</select></div><div class="fld"><label for="tpGb">Gambar template ' + (T.fileId ? '<span class="pill pill-ok">tersimpan</span>' : '') + '</label><label class="drop" for="tpGb" style="padding:10px">' + ic('cloud-arrow-up') + ' <b>' + (T.file ? esc(T.file.name) + ' (belum disimpan)' : T.fileId ? 'Ganti gambar…' : 'Pilih JPG / PNG') + '</b></label><input id="tpGb" type="file" hidden accept="image/png,image/jpeg" data-ch="tpeUp"></div></div>' +
+    el.innerHTML = '<div class="adm-h"><div><h1>Template sertifikat per kejuaraan</h1><div class="muted">Cukup unggah gambar desain sertifikat — nama, predikat, nomor, instansi, QR, dan nomor sertifikat <b>ditata & disimpan otomatis</b>, lalu terisi sendiri untuk tiap atlet. Letak masih bisa disesuaikan.</div></div><div class="adm-actions">' + (T.menyimpan ? '<span class="pill pill-warn">' + ic('arrow-repeat') + ' Menyimpan otomatis…</span>' : '') + (T.img ? '<button class="btn-sk btn-ghost" data-act="tpeAuto">' + ic('magic') + ' Atur otomatis</button>' : '') + (T.fileId ? '<button class="btn-sk btn-ghost" data-act="tpeHapus">' + ic('trash3') + ' Hapus template</button>' : '') + '<button class="btn-sk btn-ghost" data-act="tpeUji"' + (T.img ? '' : ' disabled') + '>' + ic('file-earmark-pdf') + ' Uji PDF</button><button class="btn-sk btn-red" data-act="tpeSimpan"' + (T.img && (T.ubah || T.file) ? '' : ' disabled') + '>' + ic('check-lg') + ' Simpan template</button></div></div>' +
+      '<div class="card-sk" style="margin-bottom:14px"><div class="grid g3"><div class="fld"><label for="tpEv">Kejuaraan</label><select id="tpEv" class="in" data-ch="tpeF" data-k="ev">' + selOpts(evPilihan(), T.ev, 'Semua kejuaraan (bawaan)') + '</select></div><div class="fld"><label for="tpJ">Dipakai untuk</label><select id="tpJ" class="in" data-ch="tpeF" data-k="jenis">' + selOpts(TPL_JENIS_L, T.jenis, '') + '</select></div><div class="fld"><label for="tpGb">Gambar template ' + (T.fileId ? '<span class="pill pill-ok">tersimpan</span>' : '') + '</label><label class="drop" for="tpGb" style="padding:10px">' + ic('cloud-arrow-up') + ' <b>' + (T.file ? esc(T.file.name) + ' (belum disimpan)' : T.fileId ? 'Ganti gambar…' : 'Pilih JPG / PNG — langsung ditata otomatis') + '</b></label><input id="tpGb" type="file" hidden accept="image/png,image/jpeg" data-ch="tpeUp"></div></div>' +
       '<details class="faq-g"' + (T.img ? '' : ' open') + '><summary><b>' + ic('info-circle') + ' Ketentuan gambar template</b></summary><ul class="muted" style="font-size:13px;margin:8px 0 0">' +
       '<li>Ukuran A4 <b>mendatar 3508 × 2480 px</b> (300 dpi) — atau tegak 2480 × 3508 px. Minimal 1000 × 700 px. Rasio harus A4 (1 : 1,414) agar PDF tidak gepeng.</li><li>Format JPG atau PNG, maks ±6 MB. Gambar otomatis diperkecil ke 3508 px sisi terpanjang.</li><li><b>Kosongkan</b> area untuk nama, predikat (juara/peserta), nomor pertandingan, instansi, dan kotak QR (±4 × 4 cm, sudut kiri bawah disarankan). Jangan menulis nama/nomor sertifikat di desain.</li><li>Judul, logo, tanda tangan, dan stempel boleh menyatu di desain. Bila ingin logo dari pengaturan "Logo & Identitas", aktifkan isian <i>Logo</i>.</li><li>Teks bebas boleh memakai penanda: {nama} {juara} {nomor} {cabor} {instansi} {event} {tempat} {tanggal} {no} {kota} {terbit}.</li><li>Urutan pemakaian: template kejuaraan + jenis → template kejuaraan "semua jenis" → template bawaan semua kejuaraan → desain standar sistem.</li></ul></details></div>' +
-      (T.img ? '<div class="split tpe-split"><div class="card-sk"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px"><b>Pratinjau — seret isian untuk memindahkan</b><select class="in" style="max-width:200px" data-ch="tpeContoh" aria-label="Contoh data">' + selOpts([['prestasi', 'Contoh: juara'], ['partisipasi', 'Contoh: peserta']], T.contoh, '') + '</select></div><canvas id="tpeCv" class="tpe-cv" role="img" aria-label="Pratinjau sertifikat"></canvas><div class="muted" style="font-size:12px;margin-top:6px">Ukuran ' + T.w + ' × ' + T.h + ' px' + (Math.abs(T.w / T.h - 1.414) > 0.05 && Math.abs(T.h / T.w - 1.414) > 0.05 ? ' • <span class="err-t">rasio bukan A4</span>' : '') + '</div></div>' +
+      (T.img ? '<div class="split tpe-split"><div class="card-sk"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px"><b>Pratinjau — seret isian untuk memindahkan</b><select class="in" style="max-width:260px" data-ch="tpeContoh" aria-label="Contoh data">' + selOpts(tpeContohOpsi(), T.contoh, '') + '</select></div><canvas id="tpeCv" class="tpe-cv" role="img" aria-label="Pratinjau sertifikat"></canvas><div class="muted" style="font-size:12px;margin-top:6px">Ukuran ' + T.w + ' × ' + T.h + ' px' + (Math.abs(T.w / T.h - 1.414) > 0.05 && Math.abs(T.h / T.w - 1.414) > 0.05 ? ' • <span class="err-t">rasio bukan A4</span>' : '') + '</div>' + tpeInfoHtml(T) + '</div>' +
         '<div class="card-sk"><h3>Isian</h3><div class="tpe-list">' + TPL_FIELD.map(([k, l]) => '<label class="tpe-it' + (T.sel === k ? ' on' : '') + '"><input type="radio" name="tpeSel" data-ch="tpeSel" value="' + k + '"' + (T.sel === k ? ' checked' : '') + '><span style="flex:1">' + l + '</span><input type="checkbox" title="Tampilkan" data-ch="tpeOn" data-k="' + k + '"' + (T.tata[k].on ? ' checked' : '') + ' aria-label="Tampilkan ' + l + '"></label>').join('') + '</div>' +
         '<div class="box-soft" style="margin-top:10px"><b>' + esc((TPL_FIELD.find(x => x[0] === T.sel) || [])[1]) + '</b><div class="grid g2" style="margin-top:8px">' +
         [['x', 'Posisi X (%)', 0, 100], ['y', 'Posisi Y (%)', 0, 100], ['s', T.sel === 'qr' ? 'Ukuran QR (% tinggi)' : T.sel === 'logo' ? 'Tinggi logo (% tinggi)' : 'Ukuran huruf (% tinggi)', 0.5, 40], ['w', 'Lebar maks (%)', 5, 100]].map(x => '<div class="fld" style="margin:0"><label>' + x[1] + '</label><input class="in tab-num" type="number" step="0.1" min="' + x[2] + '" max="' + x[3] + '" value="' + (Math.round(f[x[0]] * 1000) / 10) + '" data-in="tpeNum" data-k="' + x[0] + '"></div>').join('') + '</div>' +
         (T.sel !== 'qr' && T.sel !== 'logo' ? '<div class="grid g3" style="margin-top:8px"><div class="fld" style="margin:0"><label>Warna</label><input class="in" type="color" value="' + esc(f.c) + '" data-in="tpeVal" data-k="c" style="height:40px;padding:2px"></div><div class="fld" style="margin:0"><label>Rata</label><select class="in" data-ch="tpeVal" data-k="a">' + selOpts([['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], f.a, '') + '</select></div><div class="fld" style="margin:0"><label>Huruf</label><select class="in" data-ch="tpeVal" data-k="f">' + selOpts([['judul', 'Judul (tegas)'], ['teks', 'Teks biasa'], ['serif', 'Serif klasik']], f.f, '') + '</select></div></div><label class="chk" style="margin-top:8px"><input type="checkbox" data-ch="tpeBold"' + (f.b ? ' checked' : '') + '><span>Tebal</span></label><div class="fld" style="margin-top:8px"><label>Teks khusus (opsional)</label><input class="in" value="' + esc(f.t) + '" data-in="tpeVal" data-k="t" placeholder="' + (T.sel === 'judul' ? 'cth: PIAGAM PENGHARGAAN' : 'Kosongkan = otomatis, cth: Juara {juara} — {nomor}') + '"></div>' : T.sel === 'logo' ? '<div class="fld" style="margin-top:8px"><label>Rata</label><select class="in" data-ch="tpeVal" data-k="a">' + selOpts([['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], f.a, '') + '</select></div>' : '') + '</div></div></div>'
         : '<div class="card-sk">' + empty('easel', T.fileId ? 'Memuat template…' : 'Belum ada template untuk pilihan ini. Unggah gambar desain sertifikat untuk mulai mengatur.') + '</div>') +
       (daftar.length ? '<div class="card-sk" style="margin-top:14px"><h3>Template tersimpan (' + daftar.length + ')</h3><div class="tbl-scroll"><table class="t"><tbody>' + daftar.map(([e, j]) => '<tr><td>' + esc(e === '_' ? 'Semua kejuaraan (bawaan)' : ((S.a.Event || []).find(x => x.ID === e) || {}).Nama || e) + '</td><td>' + esc((TPL_JENIS_L.find(x => x[0] === j) || [j, j])[1]) + '</td><td class="muted">' + esc(semua[e][j].diperbarui || '') + '</td><td class="r"><button class="btn-sk btn-ghost btn-sm" data-act="tpeBuka" data-e="' + esc(e === '_' ? '' : e) + '" data-j="' + esc(j) + '">' + ic('pencil') + ' Buka</button></td></tr>').join('') + '</tbody></table></div></div>' : '');
-    if (T.img) tpeGambar();
+    if (T.img) { tpeGambar(); if (!T.lib) { T.lib = 1; Promise.all([needLib('qr').catch(() => {}), idFonts()]).then(() => { if (S.tpe === T && $('#tpeCv')) tpeGambar(); }); } }
   }
 };
+function tpeInfoHtml(T) {
+  const i = T.info; if (!i) return '';
+  return '<div class="tpe-info' + (i.padat ? ' warn' : '') + '" role="status"><b>' + ic(i.padat ? 'exclamation-triangle' : 'magic') + ' ' + (i.padat ? 'Periksa letak isian' : 'Ditata otomatis') + '</b><ul>' + i.catatan.map(c => '<li>' + esc(c) + '</li>').join('') + '</ul></div>';
+}
 function tpeGambar() {
   const T = S.tpe, cv = $('#tpeCv'); if (!cv || !T.img) return;
   const sk = Math.min(1, 1400 / T.img.width), W = Math.round(T.img.width * sk), H = Math.round(T.img.height * sk); cv.width = W; cv.height = H;
@@ -3866,34 +3880,53 @@ function tpeGambar() {
     cv._ok = 1; let tarik = false;
     const titik = e => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
     cv.addEventListener('pointerdown', e => { const [x, y] = titik(e), T = S.tpe; let best = T.sel, bd = 1e9; TPL_FIELD.forEach(([k]) => { const f = T.tata[k]; if (!f.on) return; const d = Math.hypot(f.x - x, (f.y - y) * 0.7); if (d < bd) { bd = d; best = k; } }); if (bd < 0.12) T.sel = best; tarik = true; try { cv.setPointerCapture(e.pointerId); } catch (x) {} tpeGambar(); });
-    cv.addEventListener('pointermove', e => { if (!tarik) return; const [x, y] = titik(e), f = S.tpe.tata[S.tpe.sel]; f.x = Math.round(x * 1000) / 1000; f.y = Math.round(y * 1000) / 1000; S.tpe.ubah = true; tpeGambar(); });
+    cv.addEventListener('pointermove', e => { if (!tarik) return; const [x, y] = titik(e), f = S.tpe.tata[S.tpe.sel]; f.x = Math.round(x * 1000) / 1000; f.y = Math.round(y * 1000) / 1000; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; tpeGambar(); });
     const lepas = () => { if (tarik) { tarik = false; mount('a-sertpl', true); } };
     cv.addEventListener('pointerup', lepas); cv.addEventListener('pointercancel', lepas);
   }
   if (logoIds('sertifikat', T.ev) && T.tata.logo.on && lgs.length < (logoIds('sertifikat', T.ev) || []).length) siapLogo('sertifikat', T.ev).then(() => tpeGambar());
 }
-INP.tpeF = el => { S.tpe[el.dataset.k] = el.value; tpeMuat(); mount('a-sertpl', true); };
-ACT.tpeBuka = el => { S.tpe.ev = el.dataset.e; S.tpe.jenis = el.dataset.j; tpeMuat(); mount('a-sertpl', true); };
+INP.tpeF = el => { S.tpe[el.dataset.k] = el.value; S.tpe.info = null; S.tpe.contoh = 'prestasi'; tpeMuat(); mount('a-sertpl', true); };
+ACT.tpeBuka = el => { S.tpe.ev = el.dataset.e; S.tpe.jenis = el.dataset.j; S.tpe.info = null; S.tpe.contoh = 'prestasi'; tpeMuat(); mount('a-sertpl', true); };
 INP.tpeSel = el => { S.tpe.sel = el.value; mount('a-sertpl', true); };
 INP.tpeContoh = el => { S.tpe.contoh = el.value; tpeGambar(); };
-INP.tpeOn = el => { S.tpe.tata[el.dataset.k].on = el.checked ? 1 : 0; S.tpe.ubah = true; mount('a-sertpl', true); };
-INP.tpeBold = el => { S.tpe.tata[S.tpe.sel].b = el.checked ? 1 : 0; S.tpe.ubah = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
-INP.tpeNum = el => { const v = Number(el.value); if (isNaN(v)) return; S.tpe.tata[S.tpe.sel][el.dataset.k] = v / 100; S.tpe.ubah = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
-INP.tpeVal = el => { S.tpe.tata[S.tpe.sel][el.dataset.k] = el.value; S.tpe.ubah = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
+INP.tpeOn = el => { S.tpe.tata[el.dataset.k].on = el.checked ? 1 : 0; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; mount('a-sertpl', true); };
+INP.tpeBold = el => { S.tpe.tata[S.tpe.sel].b = el.checked ? 1 : 0; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
+INP.tpeNum = el => { const v = Number(el.value); if (isNaN(v)) return; S.tpe.tata[S.tpe.sel][el.dataset.k] = v / 100; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
+INP.tpeVal = el => { S.tpe.tata[S.tpe.sel][el.dataset.k] = el.value; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; tpeGambar(); const b = $('[data-act="tpeSimpan"]'); if (b) b.disabled = false; };
 INP.tpeUp = async el => {
   const f = el.files[0]; if (!f) return;
   try {
-    const { im, u } = await bacaGambar(f); if (im.width < 1000 || im.height < 700) { URL.revokeObjectURL(u); toast('Resolusi terlalu kecil (' + im.width + '×' + im.height + '). Minimal 1000×700, disarankan 3508×2480.', 'bad'); return; }
+    const { im, u } = await bacaGambar(f); if (im.width < 1000 || im.height < 700) { URL.revokeObjectURL(u); el.value = ''; toast('Resolusi terlalu kecil (' + im.width + '×' + im.height + '). Minimal 1000×700, disarankan 3508×2480.', 'bad'); return; }
     let k = kanvasKe(im, 3508, 'image/jpeg', 0.9); if (k.b64.length > 5.5 * 1024 * 1024) k = kanvasKe(im, 3508, 'image/jpeg', 0.78); URL.revokeObjectURL(u);
     const img = new Image(); await new Promise(ok => { img.onload = ok; img.src = 'data:image/jpeg;base64,' + k.b64; });
-    Object.assign(S.tpe, { img, w: k.w, h: k.h, file: { name: f.name.replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', b64: k.b64 }, ubah: true });
-    if (Math.abs(k.w / k.h - 1.414) > 0.05 && Math.abs(k.h / k.w - 1.414) > 0.05) toast('Perhatian: rasio gambar bukan A4 — sertifikat bisa tampak gepeng saat dicetak.', '');
-    mount('a-sertpl', true);
+    const a4 = !(Math.abs(k.w / k.h - 1.414) > 0.05 && Math.abs(k.h / k.w - 1.414) > 0.05), hasil = tplAtur(img);
+    el.value = '';
+    Object.assign(S.tpe, { img, w: k.w, h: k.h, file: { name: f.name.replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', b64: k.b64 }, ubah: true, rev: (S.tpe.rev || 0) + 1, manual: false, tata: hasil.tata, info: hasil.info, sel: 'nama' });
+    if (!a4) hasil.info.catatan.push('Rasio gambar bukan A4 (1 : 1,414) — sertifikat bisa tampak gepeng saat dicetak. Belum disimpan otomatis; ganti gambar atau simpan manual bila yakin.');
+    const otomatis = a4 && !hasil.info.padat;
+    S.tpe.menyimpan = otomatis; mount('a-sertpl', true);
+    if (otomatis) tpeKirim(null, true);
+    else toast(a4 ? 'Desain cukup padat: isian ditata semampunya. Periksa pratinjau lalu klik Simpan template.' : 'Perhatian: rasio gambar bukan A4. Periksa pratinjau lalu klik Simpan template.', '');
   } catch (x) { toast(x.message, 'bad'); }
 };
-ACT.tpeSimpan = el => {
-  const T = S.tpe, d = busy(el, T.file ? 'Mengunggah…' : 'Menyimpan…');
-  persist('tpl.simpan', { eventId: T.ev, jenis: T.jenis, file: T.file || null, w: T.w, h: T.h, tata: T.tata }, { ok: r => { d(); simpanSetLokal('sert_tpl', JSON.stringify(r.data.tpl)); const o = r.data.tpl[T.ev || '_'][T.jenis]; if (T.img) S_IMG[o.file] = T.img; tpeMuat(); mount('a-sertpl', true); toast(r.message, 'ok'); }, rollback: d });
+/* Simpan template. auto = dipicu otomatis setelah unggah (tanpa tombol). */
+function tpeKirim(el, auto) {
+  const T = S.tpe, d = el ? busy(el, T.file ? 'Mengunggah…' : 'Menyimpan…') : () => {}, ev = T.ev, jenis = T.jenis, rev = T.rev || 0, selesai = () => { d(); if (S.tpe) { S.tpe.menyimpan = false; } };
+  return persist('tpl.simpan', { eventId: ev, jenis, file: T.file || null, w: T.w, h: T.h, tata: T.tata }, {
+    ok: r => {
+      selesai(); simpanSetLokal('sert_tpl', JSON.stringify(r.data.tpl)); const o = r.data.tpl[ev || '_'][jenis], info = S.tpe && S.tpe.info; if (T.img) S_IMG[o.file] = T.img;
+      if (S.tpe === T && T.ev === ev && T.jenis === jenis) { if ((T.rev || 0) === rev) tpeMuat(); else T.fileId = o.file; /* ada gambar/penyesuaian yang lebih baru selama menyimpan → jangan ditimpa */ } if (S.tpe) { S.tpe.info = info; mount('a-sertpl', true); }
+      toast(auto ? 'Template terpasang & disimpan otomatis — nama, predikat, nomor, instansi, QR, dan nomor sertifikat sudah ditata. Cek pratinjau; atur manual bila perlu.' : r.message, 'ok');
+    },
+    rollback: () => { selesai(); if (S.tpe) mount('a-sertpl', true); }
+  });
+}
+ACT.tpeSimpan = el => tpeKirim(el, false);
+ACT.tpeAuto = () => {
+  const T = S.tpe; if (!T.img) return;
+  const jalan = () => { closeModal(); const h = tplAtur(T.img); Object.assign(T, { tata: h.tata, info: h.info, ubah: true, rev: (T.rev || 0) + 1, manual: false, sel: 'nama' }); mount('a-sertpl', true); toast(h.info.padat ? 'Desain cukup padat — periksa pratinjau lalu klik Simpan template.' : 'Isian ditata ulang otomatis. Klik Simpan template untuk memakainya.', h.info.padat ? '' : 'ok'); };
+  if (T.manual) confirmBox('Atur ulang letak semua isian secara otomatis? Penyesuaian manual yang belum disimpan akan diganti.', jalan, 'Ya, atur otomatis', false); else jalan();
 };
 ACT.tpeHapus = () => confirmBox('Hapus template ini? Sertifikat kembali memakai template lain yang berlaku atau desain standar.', () => { const T = S.tpe; closeModal(); persist('tpl.hapus', { eventId: T.ev, jenis: T.jenis }, { ok: r => { simpanSetLokal('sert_tpl', JSON.stringify(r.data.tpl)); tpeMuat(); mount('a-sertpl', true); toast(r.message, 'ok'); } }); });
 ACT.tpeUji = async el => {
@@ -4200,7 +4233,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.3';
+const FE_VER = '5.3.4';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -4331,6 +4364,149 @@ ACT.abGaleri = () => {
   if (!list.length) { toast('Belum ada berkas terunggah untuk atlet yang tampil.', ''); return; }
   dvOpen(list, 0);
 };
+
+/* ══ 5. TEMPLATE SERTIFIKAT OTOMATIS (v5.3.4) ══
+   Gambar desain yang diunggah dibaca di browser: area kosong dicari dari "peta kerumitan" (tepi/garis/teks pada desain),
+   lalu nama, predikat, nomor, instansi, QR, dan nomor sertifikat ditaruh otomatis di tempat yang lapang, dengan warna yang terbaca.
+   Tidak ada data yang dikirim ke pihak lain — seluruh analisis berjalan di browser admin. */
+
+/* Peta: gambar diperkecil ke grid ±320 sel, lalu dihitung kerumitan lokal (0 = polos, 1 = banyak tepi) dan kecerahan. */
+function tplPeta(img) {
+  const k = 320 / Math.max(img.width, img.height), gw = Math.max(48, Math.round(img.width * k)), gh = Math.max(48, Math.round(img.height * k));
+  const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
+  const c = cv.getContext('2d', { willReadFrequently: true }); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, gw, gh);
+  const d = c.getImageData(0, 0, gw, gh).data, n = gw * gh, L = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = (0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]) / 255;
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const dx = Math.abs(L[y * gw + Math.min(gw - 1, x + 1)] - L[y * gw + Math.max(0, x - 1)]), dy = Math.abs(L[Math.min(gh - 1, y + 1) * gw + x] - L[Math.max(0, y - 1) * gw + x]);
+    B[y * gw + x] = Math.max(0, Math.min(1, ((dx + dy) * 255 - 4) / 46));
+  }
+  const ii = a => { const t = new Float64Array((gw + 1) * (gh + 1)); for (let y = 0; y < gh; y++) { let s = 0; for (let x = 0; x < gw; x++) { s += a[y * gw + x]; t[(y + 1) * (gw + 1) + x + 1] = t[y * (gw + 1) + x + 1] + s; } } return t; };
+  const IB = ii(B), IL = ii(L);
+  const rata = (t, x0, y0, x1, y1) => { x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(gw, Math.round(x1)); y1 = Math.min(gh, Math.round(y1)); if (x1 <= x0 || y1 <= y0) return 0; return (t[y1 * (gw + 1) + x1] - t[y0 * (gw + 1) + x1] - t[y1 * (gw + 1) + x0] + t[y0 * (gw + 1) + x0]) / ((x1 - x0) * (y1 - y0)); };
+  return { gw, gh, d, L, B, busy: (x0, y0, x1, y1) => rata(IB, x0, y0, x1, y1), lum: (x0, y0, x1, y1) => rata(IL, x0, y0, x1, y1) };
+}
+
+/* Area isian: deret baris polos terpanjang di tengah halaman (garis tipis di dalamnya tidak memutus; dicatat sebagai garis nama). */
+function tplBand(P) {
+  const { gw, gh } = P, xa = Math.round(gw * 0.14), xb = Math.round(gw * 0.86), r = [];
+  for (let y = 0; y < gh; y++) r.push(P.busy(xa, y, xb, y + 1));
+  const lo = Math.round(gh * 0.09), hi = Math.round(gh * 0.94), arr = r.slice(lo, hi).sort((a, b) => a - b), p25 = arr[Math.floor(arr.length * 0.25)] || 0, thr = Math.max(0.045, Math.min(0.09, p25 * 2 + 0.012));
+  const celah = Math.max(3, Math.round(gh * 0.02)), runs = []; let mulai = -1, sibuk = 0, akhir = -1;
+  for (let y = lo; y <= hi; y++) {
+    const bebas = y < hi && r[y] < thr;
+    if (bebas) { if (mulai < 0) mulai = y; akhir = y; sibuk = 0; }
+    else if (mulai >= 0) { sibuk++; if (sibuk > celah || y === hi) { runs.push([mulai, akhir]); mulai = -1; sibuk = 0; } }
+  }
+  let best = null;
+  runs.forEach(([a, b]) => { const len = (b - a + 1) / gh, tengah = (a + b) / 2 / gh, skor = len - 0.35 * Math.abs(tengah - 0.52); if (len >= 0.07 && (!best || skor > best.skor)) best = { y0: a, y1: b + 1, skor }; });
+  if (!best) return null;
+  // garis tipis di dalam area (mis. garis di bawah nama)
+  const garis = []; let g0 = -1;
+  for (let y = best.y0; y <= best.y1; y++) {
+    const sb = y < best.y1 && r[y] >= thr;
+    if (sb && g0 < 0) g0 = y;
+    if (!sb && g0 >= 0) {
+      let lebar = 0, tot = 0; for (let x = Math.round(gw * 0.1); x < Math.round(gw * 0.9); x++) { tot++; if (P.busy(x, g0, x + 1, y) > 0.25) lebar++; }
+      if (lebar / tot >= 0.2) garis.push({ y: (g0 + y) / 2 / gh, tipis: (y - g0) / gh }); g0 = -1;
+    }
+  }
+  return { y0: best.y0 / gh, y1: best.y1 / gh, garis, thr, r };
+}
+
+/* Rentang mendatar polos terlebar pada deret baris ya..yb (pecahan tinggi) — dipakai untuk menaruh teks di tengah ruang yang lapang. */
+function tplLebar(P, band, ya, yb) {
+  const { gw, gh } = P, a = Math.max(0, Math.round(ya * gh)), b = Math.min(gh, Math.round(yb * gh)), cb = [], tc = Math.max(0.05, band.thr);
+  for (let x = 0; x < gw; x++) { let s = 0, n = 0; for (let y = a; y < b; y++) if (band.r[y] < band.thr) { s += P.B[y * gw + x]; n++; } cb.push(n ? s / n : 1); }
+  const xs = [], xa = Math.round(gw * 0.025), xb = Math.round(gw * 0.975); let c0 = -1, kosong = 0, ujung = -1;
+  for (let x = xa; x <= xb; x++) {
+    const bebas = x < xb && cb[x] < tc;
+    if (bebas) { if (c0 < 0) c0 = x; ujung = x; kosong = 0; }
+    else if (c0 >= 0) { kosong++; if (kosong > 2 || x === xb) { xs.push([c0, ujung]); c0 = -1; kosong = 0; } }
+  }
+  let kolom = null; xs.forEach(([p, q]) => { if (!kolom || q - p > kolom[1] - kolom[0]) kolom = [p, q]; });
+  return kolom ? [kolom[0] / gw, (kolom[1] + 1) / gw] : [0.1, 0.9];
+}
+
+/* Warna tinta desain: rata-rata piksel gelap yang berada di tepi/garis/teks desain (agar predikat senada dengan desain). */
+function tplTinta(P) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < P.gw * P.gh; i++) if (P.B[i] > 0.4 && P.L[i] < 0.38) { r += P.d[i * 4]; g += P.d[i * 4 + 1]; b += P.d[i * 4 + 2]; n++; }
+  return n >= 25 ? [r / n, g / n, b / n] : null;
+}
+const tplHex = a => '#' + a.map(v => ('0' + Math.round(Math.max(0, Math.min(255, v))).toString(16)).slice(-2)).join('');
+const tplCampur = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
+const tplTerang = a => (0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]) / 255;
+
+/* Tempat QR: kotak terpolos di sisi bawah, tidak menabrak blok teks; ukuran ±3,7 cm dan mengecil bila terlalu ramai. */
+function tplQR(P, rect, land) {
+  const { gw, gh } = P; let cadangan = null;
+  for (const cm of [3.7, 3.3, 2.9, 2.5]) {
+    const s = cm / (land ? 21 : 29.7), q = s * gh; let best = null;
+    for (let yc = gh * 0.5; yc <= gh * 0.95; yc += 2) for (let xc = gw * 0.07; xc <= gw * 0.93; xc += 2) {
+      const x0 = xc - q / 2, y0 = yc - q / 2, x1 = xc + q / 2, y1 = yc + q / 2;
+      const yl = y1 + gh * 0.04;   // + ruang tulisan nomor sertifikat di bawah QR
+      if (x0 < gw * 0.055 || x1 > gw * 0.945 || y0 < gh * 0.06 || yl > gh * 0.955) continue;
+      if (!(x1 < rect.x0 || x0 > rect.x1 || yl < rect.y0 || y0 > rect.y1)) continue;
+      const pad = q * 0.12, bz = P.busy(x0 - pad, y0 - pad, x1 + pad, yl + pad), xf = xc / gw, yf = yc / gh;
+      let garis = 0; for (let y = Math.max(0, Math.floor(y0 - pad)); y <= Math.min(gh - 1, Math.ceil(yl + pad)); y++) garis = Math.max(garis, P.busy(x0 - pad, y, x1 + pad, y + 1));   // garis tipis yang melintas tidak terlihat di rata-rata
+      const skor = bz * 10 + garis * 5 + (1 - yf) + Math.min(Math.abs(xf - 0.13), Math.abs(xf - 0.87) + 0.1) * 1.6;
+      if (!best || skor < best.skor) best = { x: xc / gw, y: yc / gh, s, bz: Math.max(bz, garis * 0.5), skor, cm };
+    }
+    if (best) { if (!cadangan || best.bz < cadangan.bz) cadangan = best; if (best.bz <= 0.07) return Object.assign(best, { bersih: true }); }
+  }
+  return cadangan ? Object.assign(cadangan, { bersih: false }) : null;
+}
+
+/* Tata letak otomatis. Mengembalikan { tata, info:{ padat, catatan[], ... } } — tata siap disimpan (tpl.simpan). */
+function tplAtur(img) {
+  const land = img.width >= img.height, u = land ? 1 : 0.707, catatan = [], pct = v => Math.round(v * 100);
+  let P = null; try { P = tplPeta(img); } catch (e) { P = null; }
+  const dasar = tataLengkap({});
+  if (!P) return { tata: dasar, info: { padat: true, otomatis: false, catatan: ['Desain tidak dapat dianalisis di browser ini — posisi standar dipakai. Periksa dan geser isian secara manual.'] } };
+  const gelapKe = (x0, y0, x1, y1) => P.lum(x0 * P.gw, y0 * P.gh, x1 * P.gw, y1 * P.gh) < 0.45;
+  const S0 = { nama: 0.075 * u, predikat: 0.036 * u, nomor: 0.028 * u, instansi: 0.028 * u }, K = { nama: 1.25, predikat: 1.45, nomor: 1.45, instansi: 1.45 }, gap = 0.012 * u, KEYS = ['nama', 'predikat', 'nomor', 'instansi'];
+  const tinggi = sc => KEYS.reduce((t, k) => t + S0[k] * sc * K[k], 0) + gap * sc * (KEYS.length - 1);
+  const band = tplBand(P), ok = band && (band.y1 - band.y0) >= tinggi(0.6) + 0.01;
+  let padat = !ok, cx = 0.5, wsp = 0.8, y0 = 0.45, y1 = 0.72, sc = 1, gelap = false, rule = null;
+  const pos = {};
+  if (ok) {
+    const B = band.y1 - band.y0; sc = Math.min(1, Math.max(0.6, (B - 0.015) / tinggi(1)));
+    const hN = S0.nama * sc * K.nama, pakai = band.garis.find(g => g.y - band.y0 > hN + 0.004 && g.y - band.y0 < B * 0.75 && band.y1 - g.y > tinggi(sc) - hN - gap * sc);
+    let kursor;
+    if (pakai) { rule = pakai; pos.nama = pakai.y - 0.018 - 0.35 * S0.nama * sc; kursor = pakai.y + pakai.tipis / 2 + gap * sc; }
+    else { const T = tinggi(sc), awal = B >= 0.5 ? Math.max(band.y0 + 0.02, Math.min(band.y1 - T - 0.02, 0.545 - T / 2)) : band.y0 + (B - T) * 0.42; pos.nama = awal + hN / 2; kursor = awal + hN + gap * sc; }
+    KEYS.slice(1).forEach(k => { const h = S0[k] * sc * K[k]; pos[k] = kursor + h / 2; kursor += h + gap * sc; });
+    y0 = pos.nama - hN / 2; y1 = pos.instansi + S0.instansi * sc * K.instansi / 2;
+    const lb = tplLebar(P, band, y0 - 0.01, y1 + 0.01); cx = Math.round((lb[0] + lb[1]) / 2 * 1000) / 1000; wsp = Math.max(0.4, Math.min(0.86, (lb[1] - lb[0]) * 0.94));
+    gelap = gelapKe(lb[0], y0, lb[1], y1);
+    catatan.push('Area isian terdeteksi di ' + pct(band.y0) + '–' + pct(band.y1) + '% tinggi halaman');
+    if (rule) catatan.push('Garis nama terdeteksi — nama diletakkan tepat di atasnya');
+  } else {
+    const dx = TPL_DEF; KEYS.forEach(k => { pos[k] = dx[k].y; }); y0 = 0.42; y1 = 0.7; cx = 0.5; wsp = 0.8;
+    gelap = gelapKe(0.2, 0.4, 0.8, 0.7);
+    catatan.push('Tidak ditemukan area kosong yang cukup lebar — posisi standar dipakai. Periksa dan geser isian secara manual.');
+  }
+  // warna
+  const ink = tplTinta(P), terang = !gelap;
+  let pw = '#123A2D', iw = '#1F4A3A', nw = '#1A1A1A';
+  if (terang && ink) { let p = ink.slice(); while (tplTerang(p) > 0.28) p = tplCampur(p, [0, 0, 0], 0.25); pw = tplHex(p); iw = tplHex(tplCampur(p, [40, 40, 40], 0.35)); nw = tplHex(tplCampur([26, 26, 26], p, 0.18)); }
+  if (gelap) { pw = '#F6D77B'; iw = '#E8E8E8'; nw = '#FFFFFF'; }
+  const w4 = { nama: Math.min(0.86, wsp), predikat: Math.min(0.8, wsp * 0.97), nomor: Math.min(0.8, wsp * 0.97), instansi: Math.min(0.8, wsp * 0.97) }, warna = { nama: nw, predikat: pw, nomor: gelap ? '#F2F2F2' : '#1A1A1A', instansi: iw };
+  const t = {};
+  KEYS.forEach(k => { t[k] = { x: cx, y: Math.round(pos[k] * 1000) / 1000, s: Math.round(S0[k] * sc * 10000) / 10000, w: Math.round(w4[k] * 1000) / 1000, c: warna[k], a: 'center' }; });
+  catatan.push(gelap ? 'Latar gelap → teks diberi warna terang' : 'Latar terang → teks diberi warna gelap' + (ink ? ', predikat disesuaikan dengan warna desain' : ''));
+  // QR + nomor sertifikat
+  const lebarT = Math.min(wsp, 0.86), rect = { x0: (cx - lebarT / 2) * P.gw, x1: (cx + lebarT / 2) * P.gw, y0: (y0 - 0.012) * P.gh, y1: (y1 + 0.012) * P.gh };
+  const qr = tplQR(P, rect, land);
+  if (qr) {
+    t.qr = { x: Math.round(qr.x * 1000) / 1000, y: Math.round(qr.y * 1000) / 1000, s: Math.round(qr.s * 10000) / 10000, on: 1 };
+    const sn = 0.016 * u, bawah = qr.y + qr.s / 2 + 0.026 * u <= 0.965, ln = Math.min(0.9, 26 * 0.56 * sn * (img.height / img.width)), nx = Math.max(0.04 + ln / 2, Math.min(0.96 - ln / 2, qr.x));
+    t.no = { x: Math.round(nx * 1000) / 1000, y: Math.round((bawah ? qr.y + qr.s / 2 + 0.026 * u : qr.y - qr.s / 2 - 0.026 * u) * 1000) / 1000, s: sn, w: 0.3, c: gelapKe(nx - ln / 2, qr.y - qr.s / 2, nx + ln / 2, qr.y + qr.s / 2 + 0.05) ? '#EDEDED' : '#1A1A1A', a: 'center', on: 1 };
+    catatan.push('QR + nomor sertifikat di ' + (qr.y > 0.62 ? 'bawah' : 'tengah') + ' ' + (qr.x < 0.38 ? 'kiri' : qr.x > 0.62 ? 'kanan' : 'tengah') + ' (' + String(qr.cm).replace('.', ',') + ' cm)' + (qr.bersih ? '' : ' — area agak ramai, QR diberi alas putih'));
+  } else { padat = true; catatan.push('Tidak ada tempat kosong untuk QR — letakkan QR secara manual.'); }
+  return { tata: tataLengkap(t), info: { padat, otomatis: true, catatan, band: ok ? [band.y0, band.y1] : null, garis: !!rule, gelap, qr: qr ? { x: qr.x, y: qr.y, s: qr.s, bersih: qr.bersih } : null } };
+}
 
 init();
 })();

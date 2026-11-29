@@ -485,3 +485,8 @@ button.bk-m{cursor:pointer}button.bk-m:hover{border-color:var(--red);box-shadow:
 .ab-info div{min-width:0}.ab-info dt{font:600 11px Inter;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}.ab-info dd{margin:0;font-size:14px;overflow-wrap:anywhere}
 .ab-ev{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 @media(max-width:767px){.ab-st{margin-left:0;width:100%}}
+/* v5.3.4 — template sertifikat otomatis */
+.tpe-info{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--ok-bg);color:var(--ok-fg);font-size:13px}
+.tpe-info.warn{background:var(--warn-bg);color:var(--warn-fg)}
+.tpe-info b{display:flex;gap:6px;align-items:center}
+.tpe-info ul{margin:6px 0 0;padding-left:18px;display:grid;gap:2px}

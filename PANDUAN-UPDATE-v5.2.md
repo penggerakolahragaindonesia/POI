@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.3 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.4 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -12,7 +12,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 1 | **Ekspor biodata ke Excel** — semua atlet, atau per kejuaraan (lembar Atlet, Official, Kontingen, Info) | **Ekspor Biodata (Excel)** — Super Admin & Verifikator |
 | 2 | **No. HP atlet, nama & No. HP orang tua/wali** — wajib isi minimal satu nomor | Form atlet (akun peserta) & Data Master |
 | 3 | **NISN wajib** 10 digit (juga di impor Excel) | Form atlet, impor Excel, Data Master |
-| 4 | **Template sertifikat per kejuaraan** — unggah desain, seret letak nama/predikat/QR | **Template Sertifikat** — Super Admin |
+| 4 | **Template sertifikat per kejuaraan** — unggah desain, nama/predikat/nomor/QR/nomor sertifikat **ditata & disimpan otomatis** (v5.3.4), letak masih bisa digeser | **Template Sertifikat** — Super Admin |
 | 5 | **Foto ID card**: mode *Utuh* (tanpa potong) atau *Fokus wajah*, plus atur posisi per kartu | **ID Card** → kotak "Foto di kartu" & Pratinjau → **Atur posisi foto** |
 | 6 | **Susunan & Buku Acara** — rundown otomatis dari nomor & jumlah peserta, cek bentrok arena, cetak buku acara, tampil di halaman event | **Susunan & Buku Acara** — Super Admin & Operator |
 | 7 | **Pembayaran Lynk.id** — webhook otomatis menandai tagihan lunas + kwitansi | **Pembayaran Lynk.id** — Super Admin & Keuangan |
@@ -97,9 +97,9 @@ Lalu:
 ### 4. Template sertifikat
 **Template Sertifikat** (atau tombol di halaman E-Sertifikat):
 1. Pilih **Kejuaraan** (atau *Semua kejuaraan* sebagai bawaan) dan **Dipakai untuk** (semua jenis / prestasi / partisipasi).
-2. **Pilih JPG/PNG** desain Anda.
-3. Seret isian di pratinjau (nama, predikat, nomor, instansi, QR, dll.) ke tempat kosong di desain. Atur ukuran huruf, warna, rata, dan huruf di panel kanan. Centang/hapus centang untuk menampilkan atau menyembunyikan isian.
-4. **Uji PDF** → periksa hasilnya → **Simpan template**.
+2. **Pilih JPG/PNG** desain Anda. **Mulai v5.3.4 selesai sampai di sini**: nama, predikat, nomor, instansi, QR, dan nomor sertifikat ditata & disimpan otomatis (lihat bagian O).
+3. Bila perlu, seret isian di pratinjau ke tempat lain. Atur ukuran huruf, warna, rata, dan huruf di panel kanan. Centang/hapus centang untuk menampilkan atau menyembunyikan isian.
+4. **Uji PDF** → periksa hasilnya → bila Anda mengubah sesuatu, klik **Simpan template**.
 
 **Ketentuan gambar template**
 - Ukuran A4 **mendatar 3508 × 2480 px** (300 dpi), atau tegak 2480 × 3508. Minimal 1000 × 700. Rasio harus A4.
@@ -569,3 +569,65 @@ Tombol yang sama juga ada di jendela **Kelola** akun (**Lihat semua atlet & berk
 | Kolom **Berkas** menampilkan **…** terus | Backend lama belum mengenal `akun.rekap`; daftar tetap bisa dipakai. Perbarui backend |
 | Pratinjau berkas kosong / ikon dokumen | Berkas PDF atau baru diunggah: Drive butuh beberapa menit membuat pratinjau. Pakai **Buka di tab baru** atau **Unduh asli** |
 | Atlet muncul tapi berkasnya **Kurang N berkas** | Akun belum mengunggah dokumen wajib (daftar berkas wajib diatur di **Pengaturan** → kolom **Berkas wajib atlet**) |
+
+---
+
+## O. v5.3.4 — Template sertifikat otomatis: unggah desain, nama · nomor sertifikat · QR langsung terisi
+
+### 1. Yang berubah
+Dulu setelah mengunggah desain, admin harus menyeret nama, predikat, dan QR satu per satu lalu menyimpan. Sekarang cukup **unggah gambar desain**:
+
+| Yang terjadi | Penjelasan |
+|--------------|------------|
+| **Area kosong dicari otomatis** | Sistem membaca desain di browser Anda (gambar tidak dikirim ke pihak lain) dan menemukan bagian yang polos, jauh dari judul, bingkai, logo, dan tanda tangan |
+| **Isian ditata otomatis** | **Nama penerima**, **Predikat** (Juara … / Peserta), **Nomor / cabang olahraga**, dan **Sekolah / instansi** disusun ke bawah di area kosong itu |
+| **Garis nama dikenali** | Jika desain punya garis di bawah tempat nama, nama diletakkan tepat di atas garis itu |
+| **QR + nomor sertifikat otomatis** | QR verifikasi ditaruh di sudut paling lapang (biasanya kiri bawah, ±3,7 cm), dan **nomor sertifikat** (format `SRT-KODEEVENT-00001`) tepat di bawahnya |
+| **Warna teks menyesuaikan** | Latar terang → teks gelap, predikat senada dengan warna desain. Latar gelap (mis. biru tua) → teks putih dan emas |
+| **Langsung tersimpan** | Tanpa klik **Simpan template**, selama gambar memenuhi syarat (lihat bagian 3) |
+| **Terisi sendiri tiap atlet** | Nama, predikat, nomor pertandingan, sekolah, nomor sertifikat, dan QR milik tiap atlet masuk otomatis saat sertifikat dibuat/diunduh — sama seperti sebelumnya |
+| **Pratinjau data asli** | Di atas pratinjau, pilih **Asli: nama atlet — juara …** untuk melihat sertifikat sungguhan (nama, nomor, dan QR yang benar-benar terbit), selain **Contoh: juara/peserta** |
+
+Kartu hijau **Ditata otomatis** di bawah pratinjau menjelaskan apa yang dikerjakan sistem (area isian, garis nama, posisi QR, warna).
+
+### 2. Cara memakai
+1. **Template Sertifikat** (Super Admin) → pilih **Kejuaraan** dan **Dipakai untuk** (atau biarkan *Semua kejuaraan* dan *Semua jenis*).
+2. Klik **Pilih JPG / PNG — langsung ditata otomatis** dan pilih gambar desain (A4 mendatar 3508 × 2480 px disarankan).
+3. Tunggu sebentar. Muncul pemberitahuan **Template terpasang & disimpan otomatis** dan pratinjau menampilkan nama contoh + QR di tempatnya.
+4. Pilih **Asli: …** pada daftar contoh untuk memeriksa dengan data atlet sungguhan, lalu **Uji PDF**.
+5. Selesai. Bila ada isian yang kurang pas, seret di pratinjau atau ubah angkanya di panel kanan, lalu klik **Simpan template**.
+6. Tombol **Atur otomatis** (di atas) menata ulang semua isian dari awal — berguna setelah terlalu banyak geseran manual. Sistem meminta konfirmasi bila ada penyesuaian manual yang akan diganti.
+
+### 3. Kapan TIDAK disimpan otomatis
+Sistem tetap menata dan menampilkan pratinjau, tetapi menunggu Anda memeriksa lalu klik **Simpan template**, bila:
+
+| Kondisi | Alasan |
+|---------|--------|
+| **Rasio gambar bukan A4** (mis. 4:3 atau persegi) | PDF akan tampak gepeng. Ganti gambar yang berukuran A4 |
+| **Desain terlalu ramai** (tidak ada area kosong yang cukup, mis. foto/pola memenuhi halaman) | Letak standar dipakai dan ada peringatan **Periksa letak isian**. Geser isian ke tempat yang tepat |
+| **Tidak ada tempat kosong untuk QR** | Letakkan QR secara manual |
+| Resolusi di bawah 1000 × 700 px | Gambar ditolak; pakai gambar yang lebih besar |
+
+### 4. Hal yang perlu diketahui
+- **Isian lain tetap mati secara otomatis**: *Nama kejuaraan*, *Tempat & tanggal kejuaraan*, *Kota & tanggal terbit*, *Logo*, dan *Teks bebas* — karena desain umumnya sudah mencetak judul, nama kejuaraan, logo, dan tanda tangan. Centang bila desain Anda belum mencantumkannya.
+- **Mengganti gambar** pada template yang sudah ada menata ulang semuanya dan menimpa letak lama (termasuk geseran manual). Sertifikat yang sudah terbit ikut tampil dengan desain baru saat diunduh, karena PDF dibuat saat itu.
+- Analisis desain dikerjakan di browser admin, tanpa mengirim gambar ke layanan luar. Satu gambar selesai dianalisis dalam kurang dari satu detik.
+- Penataan otomatis adalah perkiraan terbaik atas gambar Anda. Desain dengan hiasan tipis atau tulisan sangat samar bisa meleset sedikit — periksa pratinjau, lalu geser seperlunya.
+- Nomor sertifikat dibuat saat sertifikat terbit (**E-Sertifikat → Terbitkan**). Pratinjau memakai contoh `SRT-KODEEVENT-00001` atau nomor asli bila Anda memilih **Asli: …**.
+- Tidak ada perubahan pada Google Sheets maupun SQL Supabase.
+
+### 5. Cara update dari 5.3.3
+1. **Supabase**: tidak ada perubahan SQL.
+2. **Apps Script**: ganti isi **`Rest.gs`** saja (hanya angka versi), lalu **Terapkan → Kelola deployment → ✏ → Versi baru**. `?action=ping` harus `"versi":"5.3.4"`.
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, dan `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+4. Uji: **Template Sertifikat** → **Pilih JPG / PNG** dengan desain Anda → pastikan muncul **Template terpasang & disimpan otomatis** → pilih **Asli: …** → **Uji PDF**.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Tidak ada tombol **Atur otomatis** / kartu **Ditata otomatis** | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R |
+| Isian tertata tetapi tidak tersimpan, tombol **Simpan template** aktif | Gambar bukan A4 atau desain terlalu ramai (bagian 3). Periksa pratinjau lalu klik **Simpan template** |
+| Nama tepat menimpa tulisan di desain | Tulisan itu terlalu samar untuk terdeteksi. Seret nama ke tempat yang benar atau klik **Atur otomatis** setelah menghapus tulisan samar dari desain |
+| QR berupa kotak kosong di pratinjau | Pustaka QR belum selesai dimuat (butuh internet). Tunggu beberapa detik; pratinjau digambar ulang sendiri |
+| Daftar **Asli: …** tidak ada | Belum ada e-sertifikat terbit untuk kejuaraan itu → **E-Sertifikat → Terbitkan** dulu |
+| Teks tidak terbaca di latar bergambar | Ubah **Warna** isian di panel kanan, atau pakai desain dengan area teks yang polos |
+
