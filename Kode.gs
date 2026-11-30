@@ -571,6 +571,13 @@ const API = {
   'cert.issueStaff': { roles: ['super', 'pengisi'], fn: apiCertIssueStaff_, write: true, audit: true },
   'cert.deleteMany': { roles: ['super', 'pengisi'], fn: apiCertDeleteMany_, write: true, audit: true },
   'cert.deleteAll':  { roles: ['super'], fn: apiCertDeleteAll_, write: true, audit: true },
+  'juara.rekap':    { roles: PANITIA, fn: function (c, d) { return apiJuaraRekap_(c, d); } },
+  'juara.tandai':   { roles: PANITIA, fn: function (c, d) { return apiJuaraTandai_(c, d); }, write: true, audit: true },
+  'peserta.cek':     { roles: PANITIA, fn: function (c, d) { return apiPesertaCek_(c, d); } },
+  'peserta.rekap':   { roles: PANITIA, fn: function (c, d) { return apiPesertaRekap_(c, d); } },
+  'peserta.detail':  { roles: PANITIA, fn: function (c, d) { return apiPesertaDetail_(c, d); } },
+  'peserta.periksa': { roles: PANITIA, fn: function (c, d) { return apiPesertaPeriksa_(c, d); } },
+  'peserta.ubah':    { roles: PANITIA, fn: function (c, d) { return apiPesertaUbah_(c, d); }, write: true, audit: true },
   'doc.upload':    { roles: ['super'], fn: apiDocUpload_ },
   // ── verifikasi berkas & keuangan ──
   'berkas.status': { roles: ['super', 'pengecek'], fn: apiBerkasStatus_, write: true, audit: true },

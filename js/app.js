@@ -4262,7 +4262,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.8';
+const FE_VER = '5.4.0';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -5245,6 +5245,690 @@ ACT.ptgGo = el => {
     rollback: done
   });
 };
+/* ══ v5.3.9 — REKAP & DAFTAR JUARA (kroscek hasil pertandingan) ══
+ * Menu admin untuk Super Admin, Operator Skor, dan Verifikator Berkas. Semua angka dihitung di server (juara.rekap):
+ *   • Daftar juara per nomor (Juara 1–3, sekolah, dojo, status pendaftaran & sertifikat) + tanda "sudah dikroscek".
+ *   • Rekap medali sekolah / dojo / atlet / cabor — hitungan yang sama dengan klasemen publik.
+ *   • Temuan kroscek: juara tanpa pendaftaran, podium bolong, skor tidak sama dengan podium, klasemen usang, dsb.
+ * Tanda kroscek disimpan di server (per event) dan otomatis berubah menjadi "Podium berubah" bila podium diganti sesudahnya.
+ */
+const JU_PER = 25;
+const JU_TG = { err: ['pill-bad', 'Perbaiki'], warn: ['pill-warn', 'Periksa'], info: ['pill-gray', 'Info'] };
+const JU_ST = { ok: ['pill-ok', 'Bersih'], warn: ['pill-warn', 'Periksa'], err: ['pill-bad', 'Perbaiki'], belum: ['pill-warn', 'Juara belum ditetapkan'], kosong: ['pill-gray', 'Belum ada pendaftar'] };
+const JU_KODE = {
+  YATIM_ATLET: ['Atlet tidak ada di data', 'Hasil mengacu atlet yang sudah dihapus atau ID-nya salah. Tetapkan ulang podium nomor ini.'],
+  YATIM_NOMOR: ['Hasil tanpa nomor yang cocok', 'Baris hasil mengacu nomor yang sudah dihapus atau milik event lain. Baris itu terhitung ke event yang tertulis padanya, bukan ke event ini.'],
+  PERINGKAT_ANEH: ['Peringkat di luar 1–3', 'Hanya Juara 1, 2, dan 3 yang membentuk podium dan medali. Peringkat lain tidak dihitung.'],
+  GANDA_PERINGKAT: ['Atlet di lebih dari satu peringkat', 'Satu atlet tidak mungkin juara dua kali di nomor yang sama. Periksa salah pilih atlet.'],
+  PODIUM_BOLONG: ['Podium bolong', 'Ada peringkat bawah yang terisi padahal peringkat di atasnya kosong.'],
+  BELUM_TERDAFTAR: ['Juara tanpa pendaftaran', 'Atlet ini tidak punya pendaftaran di nomor tersebut. Periksa apakah salah pilih atlet atau pendaftarannya belum diinput.'],
+  BERKAS_DITOLAK: ['Juara dengan pendaftaran ditolak', 'Pendaftaran atlet di nomor ini berstatus ditolak, tetapi ia tercatat sebagai juara.'],
+  JK_BEDA: ['Jenis kelamin tidak sesuai nomor', 'Atlet putra di nomor putri atau sebaliknya. Periksa jenis kelamin atlet atau pilihan juaranya.'],
+  MEDALI_BEDA: ['Klasemen medali tidak sinkron', 'Klasemen yang tampil di situs berbeda dengan podium. Super Admin dapat menekan "Hitung ulang klasemen medali".'],
+  BELUM_JUARA: ['Juara belum ditetapkan', 'Sudah ada pendaftar atau skor, tetapi podium belum diisi.'],
+  PODIUM_KURANG: ['Podium belum lengkap', 'Jumlah peserta mengharuskan lebih banyak juara daripada yang tercatat.'],
+  JUARA_KEMBAR: ['Lebih dari satu juara di satu peringkat', 'Wajar bila nilainya seri atau ada dua perunggu. Pastikan bukan salah input.'],
+  BERKAS_MENUNGGU: ['Pendaftaran juara belum disetujui', 'Berkas atau pendaftaran atlet ini masih menunggu verifikasi.'],
+  DATA_KURANG: ['Data atlet juara belum lengkap', 'NISN, tanggal lahir, sekolah, atau jenis kelamin kosong. Lengkapi sebelum sertifikat dicetak.'],
+  SKOR_BEDA: ['Podium berbeda dengan peringkat skor', 'Peringkat di hasil skor tidak sama dengan podium. Pastikan mana yang benar.'],
+  SERTIF_BEDA: ['Peringkat sertifikat tidak sama', 'Sertifikat prestasi yang terbit memuat peringkat yang berbeda dari podium. Ubah atau terbitkan ulang sertifikatnya.'],
+  SERTIF_YATIM: ['Sertifikat prestasi tanpa podium', 'Ada sertifikat prestasi untuk atlet yang tidak ada di podium nomor itu.'],
+  SERTIF_BELUM: ['Sertifikat prestasi belum terbit', 'Belum ada sertifikat prestasi untuk juara ini (terbitkan di menu E-Sertifikat).']
+};
+function juBaru() { return { ev: '', uid: '', tab: 'daftar', d: null, loading: false, err: '', t: 0, q: '', cab: '', st: 'berjuara', only: '', page: 1, pilih: {}, open: {}, rk: 'sekolah', rq: '', rpage: 1, tl: '', tk: '', tpage: 1, mIds: [] }; }
+S.ju = juBaru();
+const juNomor = id => ((S.ju.d || {}).nomor || []).find(n => n.id === id);
+const juRender = () => { if (S.view === 'a-juara') mount('a-juara', true); };
+const juKodeNama = k => (JU_KODE[k] || [k])[0];
+const juHay = n => n._h || (n._h = [n.nama, n.cabor, n.grup, n.kode].concat(n.podium.map(e => e.nama + ' ' + e.sekolah + ' ' + e.dojo)).join(' ').toLowerCase());
+const juRegT = r => r === 'disetujui' ? 'Disetujui' : r === 'menunggu' ? 'Menunggu' : r === 'ditolak' ? 'Ditolak' : 'Belum terdaftar';
+const juSertT = s => s === 'ada' ? 'Sudah terbit' : s === 'beda' ? 'Peringkat beda' : 'Belum terbit';
+const juPill = (kls, t, x) => '<span class="pill ' + kls + '"' + (x ? ' ' + x : '') + '>' + t + '</span>';
+const juRingkasHitung = () => { const d = S.ju.d; if (!d) return; d.ringkas.dicek = d.nomor.filter(n => n.cek && !n.cek.berubah).length; d.ringkas.berubah = d.nomor.filter(n => n.cek && n.cek.berubah).length; };
+
+/* ── Rute & menu ── */
+ROUTES['a-juara'] = {
+  admin: true, roles: ['super', 'pengisi', 'pengecek'], title: 'Rekap & Daftar Juara', keep: true,
+  onShow() {
+    const s = S.ju, uid = S.me ? S.me.email : '';
+    if (s.uid !== uid) { S.ju = juBaru(); S.ju.uid = uid; }
+    const t = S.ju; if (!t.ev) t.ev = (activeEvent() || {}).ID || '';
+    if (t.ev && !t.loading && (!t.d || Date.now() - t.t > 60000)) juMuat(); else juRender();
+  },
+  render(el) {
+    const s = S.ju, adm = S.me && S.me.role;
+    el.innerHTML = '<div class="adm-h"><div><h1>Rekap &amp; daftar juara</h1><div class="muted">Kroscek hasil pertandingan: daftar juara per nomor, rekap medali, dan temuan yang perlu diperbaiki sebelum sertifikat &amp; klasemen diumumkan.</div></div>' +
+      '<div class="adm-actions"><button class="btn-sk btn-ghost" data-act="juSegar"' + (s.loading || !s.ev ? ' disabled' : '') + '>' + ic('arrow-clockwise') + ' Segarkan</button>' +
+      '<button class="btn-sk btn-ghost" data-act="juCetak"' + (!s.d ? ' disabled' : '') + '>' + ic('printer') + ' Cetak</button>' +
+      '<button class="btn-sk btn-green" data-act="juXls"' + (!s.d ? ' disabled' : '') + '>' + ic('file-earmark-spreadsheet') + ' Unduh Excel</button></div></div>' +
+      '<div class="ju-bar"><div class="fld"><label for="juEv">Event</label><select id="juEv" class="in" data-ch="juEv">' + selOpts(evOpts(), s.ev, 'Pilih event') + '</select></div></div>' +
+      '<div id="juMain" aria-live="polite">' + juIsi() + '</div>';
+    juBadan();
+  }
+};
+if (!ADM_MENU.some(m => m[0] === 'a-juara')) { const i = ADM_MENU.findIndex(m => m[0] === 'a-jadwal'); ADM_MENU.splice(i < 0 ? ADM_MENU.length : i + 1, 0, ['a-juara', 'Rekap & Daftar Juara', 'trophy', ['super', 'pengisi', 'pengecek']]); }
+
+async function juMuat() {
+  const s = S.ju, ev = s.ev;
+  if (!ev) { s.d = null; s.err = ''; juRender(); return; }
+  s.loading = true; s.err = ''; juRender();
+  try {
+    const r = await api('juara.rekap', { eventId: ev });
+    if (S.ju !== s || s.ev !== ev) return;                       // event diganti / sesi berganti saat memuat
+    s.loading = false;
+    if (r && r.success) { s.d = r.data; s.t = Date.now(); s.pilih = {}; s.err = ''; } else { s.d = null; s.err = (r && r.message) || 'Gagal memuat rekap juara.'; }
+  } catch (e) { if (S.ju !== s || s.ev !== ev) return; s.loading = false; s.d = null; s.err = e.message; }
+  juRender();
+}
+INP.juEv = el => { const s = S.ju; s.ev = el.value; s.d = null; s.err = ''; s.pilih = {}; s.open = {}; s.only = ''; s.page = s.rpage = s.tpage = 1; juMuat(); };
+ACT.juSegar = () => { if (!S.ju.loading) juMuat(); };
+
+/* ── Isi utama: ringkasan + tab ── */
+function juIsi() {
+  const s = S.ju, d = s.d;
+  if (!s.ev) return empty('calendar-event', 'Pilih event untuk melihat rekap juaranya.');
+  if (s.loading) return '<div class="kpis" style="margin-bottom:14px">' + '<div class="skel" style="height:92px"></div>'.repeat(4) + '</div><div class="skel" style="height:260px"></div>';
+  if (s.err) return '<div class="card-sk edge-red"><p class="err-t">' + ic('exclamation-triangle') + ' ' + esc(s.err) + '</p><button class="btn-sk btn-navy" data-act="juSegar">' + ic('arrow-clockwise') + ' Coba lagi</button></div>';
+  if (!d) return '';
+  const r = d.ringkas;
+  return '<div class="kpis" style="margin-bottom:14px">' +
+    '<div class="kpi"><small>Nomor sudah ada juara</small><b>' + r.berjuara + ' <span class="muted" style="font:600 16px Inter">/ ' + r.nomor + '</span></b><div class="muted" style="font-size:12px">' + (r.belum ? r.belum + ' belum ditetapkan • ' : '') + r.kosong + ' belum ada pendaftar</div></div>' +
+    '<div class="kpi"><small>Medali dibagikan</small><b><span class="med g">' + r.emas + '</span> <span class="med s">' + r.perak + '</span> <span class="med b">' + r.perunggu + '</span></b><div class="muted" style="font-size:12px">emas • perak • perunggu</div></div>' +
+    '<div class="kpi"><small>Temuan kroscek</small><b><span' + (r.err ? ' style="color:var(--danger)"' : '') + '>' + r.err + '</span> <span class="muted" style="font:600 16px Inter">perbaiki</span></b><div class="muted" style="font-size:12px">' + r.warn + ' perlu diperiksa • ' + r.info + ' info</div></div>' +
+    '<div class="kpi"><small>Sudah dikroscek</small><b>' + r.dicek + ' <span class="muted" style="font:600 16px Inter">/ ' + r.berjuara + '</span></b><div class="muted" style="font-size:12px">' + (r.berubah ? '<span style="color:var(--danger)">' + r.berubah + ' podium berubah — cek ulang</span>' : 'nomor yang sudah ada juaranya') + '</div></div></div>' +
+    '<div class="tabs" role="tablist">' + [['daftar', 'Daftar juara', 'list-ol'], ['rekap', 'Rekap medali', 'bar-chart-line'], ['temuan', 'Temuan kroscek', 'clipboard2-check']].map(t =>
+      '<button role="tab" aria-selected="' + (s.tab === t[0]) + '" class="' + (s.tab === t[0] ? 'on' : '') + '" data-act="juTab" data-v="' + t[0] + '">' + ic(t[2]) + ' ' + t[1] +
+      (t[0] === 'temuan' && (r.err + r.warn) ? ' <span class="pill ' + (r.err ? 'pill-bad' : 'pill-warn') + '" style="height:20px">' + (r.err + r.warn) + '</span>' : '') + '</button>').join('') + '</div><div id="juBody"></div>';
+}
+function juBadan() {
+  const b = $('#juBody'), s = S.ju; if (!b || !s.d) return;
+  b.innerHTML = s.tab === 'daftar' ? juDaftar() : s.tab === 'rekap' ? juRekap() : juTemuan();
+  if (s.tab === 'daftar') juList(); else if (s.tab === 'rekap') juRekapList(); else juTemuanList();
+}
+ACT.juTab = el => { S.ju.tab = el.dataset.v; juRender(); };
+ACT.juPg = el => { const s = S.ju, w = el.dataset.w, p = +el.dataset.p; if (w === 'd') { s.page = p; juList(); } else if (w === 'r') { s.rpage = p; juRekapList(); } else { s.tpage = p; juTemuanList(); } const t = $('#juBody'); if (t) t.scrollIntoView({ block: 'start' }); };
+function juPager(w, page, total) {
+  const pages = Math.max(1, Math.ceil(total / JU_PER)); if (pages < 2) return '';
+  return '<div class="pager" style="display:flex;gap:6px;align-items:center;justify-content:center;margin:12px 0;flex-wrap:wrap"><button class="btn-sk btn-ghost btn-sm" data-act="juPg" data-w="' + w + '" data-p="' + Math.max(1, page - 1) + '"' + (page <= 1 ? ' disabled' : '') + '>' + ic('chevron-left') + ' Sebelumnya</button><span class="muted">Halaman ' + page + ' dari ' + pages + '</span><button class="btn-sk btn-ghost btn-sm" data-act="juPg" data-w="' + w + '" data-p="' + Math.min(pages, page + 1) + '"' + (page >= pages ? ' disabled' : '') + '>Berikutnya ' + ic('chevron-right') + '</button></div>';
+}
+
+/* ── Tab 1: daftar juara ── */
+const JU_FILTER = [['berjuara', 'Sudah ada juara'], ['semua', 'Semua nomor'], ['err', 'Perlu diperbaiki'], ['warn', 'Perlu diperiksa'], ['belumcek', 'Belum dikroscek'], ['sudahcek', 'Sudah dikroscek'], ['berubah', 'Podium berubah sesudah dikroscek'], ['belum', 'Juara belum ditetapkan'], ['kosong', 'Belum ada pendaftar']];
+function juDaftar() {
+  const s = S.ju, d = s.d, cabs = {}; d.nomor.forEach(n => { cabs[n.caborId] = n.cabor; });
+  return '<div class="ju-bar"><div class="fld" style="flex:2 1 220px"><label for="juQ">Cari nomor / atlet / sekolah</label><input id="juQ" class="in" type="search" data-in="juQ" value="' + esc(s.q) + '" placeholder="mis. Tandoku, Budi, SDN 01"></div>' +
+    '<div class="fld"><label for="juCab">Cabor</label><select id="juCab" class="in" data-ch="juCab">' + selOpts(Object.keys(cabs).map(k => [k, cabs[k]]), s.cab, 'Semua cabor') + '</select></div>' +
+    '<div class="fld"><label for="juSt">Tampilkan</label><select id="juSt" class="in" data-ch="juSt">' + selOpts(JU_FILTER, s.st, '') + '</select></div></div>' +
+    '<div id="juOnly"></div><div id="juBulk"></div><div id="juList"></div>';
+}
+INP.juQ = debounce(el => { S.ju.q = el.value; S.ju.page = 1; juList(); }, 150);
+INP.juCab = el => { S.ju.cab = el.value; S.ju.page = 1; juList(); };
+INP.juSt = el => { S.ju.st = el.value; S.ju.page = 1; juList(); };
+function juRows() {
+  const s = S.ju, d = s.d; if (!d) return [];
+  if (s.only) return d.nomor.filter(n => n.id === s.only);
+  const q = s.q.trim().toLowerCase();
+  return d.nomor.filter(n => {
+    if (s.cab && n.caborId !== s.cab) return false;
+    if (q && juHay(n).indexOf(q) < 0) return false;
+    const ada = n.podium.length > 0;
+    switch (s.st) {
+      case 'berjuara': return ada;
+      case 'err': return n.err > 0;
+      case 'warn': return ada && !n.err && n.warn > 0;
+      case 'belumcek': return ada && !n.cek;
+      case 'sudahcek': return !!n.cek && !n.cek.berubah;
+      case 'berubah': return !!n.cek && n.cek.berubah;
+      case 'belum': return n.status === 'belum';
+      case 'kosong': return n.status === 'kosong';
+      default: return true;
+    }
+  });
+}
+function juFlag(e) {
+  const ag = e.anggota, nyata = ag.filter(a => !a.hilang), f = [], n = { '': 0, ditolak: 0, menunggu: 0 };
+  if (ag.some(a => a.hilang)) f.push(juPill('pill-bad', 'Atlet tidak ada'));
+  nyata.forEach(a => { if (a.reg !== 'disetujui') n[a.reg || '']++; });
+  if (n['']) f.push(juPill('pill-bad', 'Belum terdaftar' + (ag.length > 1 ? ' ×' + n[''] : '')));
+  if (n.ditolak) f.push(juPill('pill-bad', 'Ditolak' + (ag.length > 1 ? ' ×' + n.ditolak : '')));
+  if (n.menunggu) f.push(juPill('pill-warn', 'Menunggu' + (ag.length > 1 ? ' ×' + n.menunggu : '')));
+  const sc = { ada: 0, beda: 0, belum: 0 }; nyata.forEach(a => { sc[a.sert || 'belum']++; });
+  if (sc.beda) f.push(juPill('pill-warn', 'Sertifikat beda')); else if (sc.belum) f.push(juPill('pill-gray', 'Belum bersertifikat')); else if (nyata.length) f.push(juPill('pill-ok', 'Bersertifikat'));
+  return f.length ? '<div class="ju-fl">' + f.join('') + '</div>' : '';
+}
+function juPod(n, r) {
+  const es = n.podium.filter(e => e.rank === r);
+  if (!es.length) return '<span class="muted">—</span>';
+  return es.map(e => '<div class="ju-ent"><b>' + esc(e.nama) + '</b>' + (e.tim ? ' ' + juPill('pill-up', 'tim') : '') + '<div class="muted">' + esc([e.sekolah, e.dojo].filter(Boolean).join(' • ') || '—') + (e.nilai ? ' • nilai ' + esc(e.nilai) : '') + '</div>' + juFlag(e) + '</div>').join('');
+}
+function juCekSel(n) {
+  if (!n.podium.length) return '<span class="muted">—</span>';
+  const c = n.cek;
+  if (!c) return '<button class="btn-sk btn-navy btn-sm" data-act="juTandai1" data-id="' + esc(n.id) + '" aria-label="Tandai sudah dikroscek: ' + esc(n.nama) + '">' + ic('check2-square') + ' Tandai</button>';
+  return (c.berubah ? juPill('pill-bad', ic('exclamation-triangle') + ' Podium berubah') : juPill('pill-ok', ic('check2-circle') + ' Sudah dikroscek')) +
+    '<div class="muted" style="font-size:12px;margin-top:3px">' + esc(c.oleh) + ' • ' + esc(String(c.waktu).slice(0, 16)) + (c.catatan ? '<br>' + esc(c.catatan) : '') + '</div>' +
+    '<div class="ju-fl"><button class="btn-sk ' + (c.berubah ? 'btn-navy' : 'btn-ghost') + ' btn-sm" data-act="juTandai1" data-id="' + esc(n.id) + '">' + (c.berubah ? 'Tandai ulang' : 'Perbarui') + '</button><button class="btn-sk btn-ghost btn-sm" data-act="juBatal1" data-id="' + esc(n.id) + '">Batalkan</button></div>';
+}
+function juDetail(n) {
+  const t = S.ju.d.temuan.filter(x => x.katId === n.id);
+  return '<tr class="ju-det"><td colspan="7" data-l="">' + (!t.length ? '<span class="muted">' + ic('check2-circle') + ' Tidak ada temuan untuk nomor ini.</span>' :
+    t.map(x => '<div class="ju-tm ' + x.tingkat + '"><div>' + juPill(JU_TG[x.tingkat][0], JU_TG[x.tingkat][1]) + ' <b>' + esc(juKodeNama(x.kode)) + '</b></div><div>' + esc(x.rincian) + '</div><div class="muted" style="font-size:12px">' + esc((JU_KODE[x.kode] || ['', ''])[1]) + '</div></div>').join('')) + '</td></tr>';
+}
+function juBaris(n) {
+  const s = S.ju, st = JU_ST[n.status] || JU_ST.kosong, ada = n.podium.length > 0, buka = !!s.open[n.id], tm = n.err + n.warn;
+  return '<tr data-who="' + esc(n.nama) + '"><td data-l="">' + (ada ? '<input type="checkbox" data-ch="juPil" data-id="' + esc(n.id) + '"' + (s.pilih[n.id] ? ' checked' : '') + ' aria-label="Pilih ' + esc(n.nama) + '">' : '') + '</td>' +
+    '<td data-l="Nomor"><div style="text-align:left">' + cabPill((IX.cab || {})[n.caborId]) + '<div><b>' + esc(n.nama) + '</b></div><div class="muted" style="font-size:12px">' + (n.grup ? esc(n.grup) + ' • ' : '') + n.peserta + ' peserta' + (n.entri !== n.peserta ? ' / ' + n.entri + ' tim' : '') + '</div></div></td>' +
+    [1, 2, 3].map(r => '<td data-l="Juara ' + r + '"><div class="ju-pod">' + juPod(n, r) + '</div></td>').join('') +
+    '<td data-l="Status"><div class="ju-cell">' + juPill(st[0], st[1]) + (tm ? '<div style="margin-top:4px"><button class="link" data-act="juBuka" data-id="' + esc(n.id) + '" aria-expanded="' + buka + '">' + ic(buka ? 'chevron-up' : 'chevron-down') + ' ' + (n.err ? n.err + ' perbaiki' : '') + (n.err && n.warn ? ', ' : '') + (n.warn ? n.warn + ' periksa' : '') + '</button></div>' : (ada ? '<div style="margin-top:4px"><button class="link" data-act="juBuka" data-id="' + esc(n.id) + '" aria-expanded="' + buka + '">' + ic(buka ? 'chevron-up' : 'chevron-down') + ' rincian</button></div>' : '')) + '</div></td>' +
+    '<td data-l="Kroscek"><div class="ju-cell">' + juCekSel(n) + '</div></td></tr>' + (buka ? juDetail(n) : '');
+}
+function juList() {
+  const b = $('#juList'), s = S.ju; if (!b || !s.d) return;
+  const l = juRows(), pages = Math.max(1, Math.ceil(l.length / JU_PER)); if (s.page > pages) s.page = pages;
+  const o = $('#juOnly'); if (o) o.innerHTML = s.only ? '<div class="box-soft" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px">' + ic('funnel') + ' Menampilkan satu nomor saja. <button class="btn-sk btn-ghost btn-sm" data-act="juSemua">Tampilkan semua nomor</button></div>' : '';
+  b.innerHTML = !l.length ? empty('search', 'Tidak ada nomor yang cocok dengan filter.') :
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + l.length + ' nomor' + (l.length !== s.d.nomor.length ? ' (dari ' + s.d.nomor.length + ')' : '') + '</div>' +
+    '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt ju-t"><thead><tr><th style="width:36px"><input type="checkbox" data-ch="juPilSemua" aria-label="Pilih semua nomor yang tampil"></th><th>Nomor</th><th>' + ic('trophy-fill') + ' Juara 1</th><th>Juara 2</th><th>Juara 3</th><th>Status</th><th>Kroscek</th></tr></thead><tbody>' +
+    l.slice((s.page - 1) * JU_PER, s.page * JU_PER).map(juBaris).join('') + '</tbody></table></div></div>' + juPager('d', s.page, l.length);
+  juBulk();
+}
+function juBulk() {
+  const b = $('#juBulk'), s = S.ju; if (!b) return;
+  const ids = Object.keys(s.pilih).filter(k => s.pilih[k]), n = ids.length;
+  b.innerHTML = n ? '<div class="ju-bulk"><b>' + n + ' nomor dipilih</b><button class="btn-sk btn-navy btn-sm" data-act="juTandai">' + ic('check2-square') + ' Tandai sudah dikroscek</button><button class="btn-sk btn-ghost btn-sm" data-act="juBatal">Batalkan tanda</button><button class="btn-sk btn-ghost btn-sm" data-act="juLepas">Lepas pilihan</button></div>' : '';
+  const all = $('[data-ch="juPilSemua"]'); if (all) { const vis = juRows().filter(x => x.podium.length).slice((s.page - 1) * JU_PER, s.page * JU_PER); all.checked = vis.length > 0 && vis.every(x => s.pilih[x.id]); }
+}
+INP.juPil = el => { if (el.checked) S.ju.pilih[el.dataset.id] = true; else delete S.ju.pilih[el.dataset.id]; juBulk(); };
+INP.juPilSemua = el => { const s = S.ju; juRows().filter(x => x.podium.length).slice((s.page - 1) * JU_PER, s.page * JU_PER).forEach(x => { if (el.checked) s.pilih[x.id] = true; else delete s.pilih[x.id]; }); juList(); };
+ACT.juLepas = () => { S.ju.pilih = {}; juList(); };
+ACT.juSemua = () => { S.ju.only = ''; S.ju.page = 1; juList(); };
+ACT.juBuka = el => { const s = S.ju, id = el.dataset.id; s.open[id] = !s.open[id]; juList(); const b = $('[data-act="juBuka"][data-id="' + id + '"]'); if (b) b.focus(); };
+
+/* ── Tandai / batalkan "sudah dikroscek" ── */
+function juPilihIds() { return Object.keys(S.ju.pilih).filter(k => S.ju.pilih[k] && juNomor(k)); }
+function juModalTandai(ids) {
+  const ns = ids.map(juNomor).filter(Boolean); if (!ns.length) return;
+  const err = ns.filter(n => n.err).length, ubah = ns.filter(n => n.cek && n.cek.berubah).length;
+  S.ju.mIds = ns.map(n => n.id);
+  modal('Tandai sudah dikroscek', '<p><b>' + ns.length + ' nomor</b> akan ditandai sudah dikroscek atas nama <b>' + esc((S.me && (S.me.nama || S.me.email)) || '') + '</b>.' + (ns.length === 1 ? '<br><span class="muted">' + esc(ns[0].nama) + '</span>' : '') + '</p>' +
+    (err ? '<div class="box-soft" style="border-left:4px solid var(--red)">' + ic('exclamation-triangle') + ' ' + err + ' nomor masih punya temuan <b>Perbaiki</b>. Sebaiknya diperbaiki dulu; tandai hanya bila Anda yakin datanya sudah benar.</div>' : '') +
+    (ubah ? '<div class="box-soft">' + ic('info-circle') + ' ' + ubah + ' nomor sebelumnya sudah ditandai, tetapi podiumnya berubah. Menandai ulang berarti Anda sudah memeriksa podium yang baru.</div>' : '') +
+    '<div class="fld"><label for="juCat">Catatan (opsional)</label><input id="juCat" class="in" maxlength="200" placeholder="mis. cocok dengan berita acara pertandingan"></div>' +
+    '<div class="sk-hint">Bila podium nomor ini diubah setelah ditandai, tanda otomatis berubah menjadi "Podium berubah" agar diperiksa ulang.</div>',
+    { foot: '<button class="btn-sk btn-ghost" data-act="mclose">Batal</button><button class="btn-sk btn-green" data-act="juTandaiGo">' + ic('check2-square') + ' Tandai ' + ns.length + ' nomor</button>' });
+}
+ACT.juTandai = () => { const ids = juPilihIds(); if (!ids.length) { toast('Pilih nomor terlebih dahulu.', 'bad'); return; } juModalTandai(ids); };
+ACT.juTandai1 = el => juModalTandai([el.dataset.id]);
+ACT.juTandaiGo = el => {
+  const s = S.ju, ids = s.mIds || [], cat = ($('#juCat') || {}).value || ''; if (!ids.length) return; const done = busy(el, 'Menyimpan…');
+  persist('juara.tandai', { eventId: s.ev, items: ids.map(id => ({ kategoriId: id, catatan: cat })) }, { ok: r => { done(); closeModal(); toast(r.message, 'ok'); juTerapkan(r.data.cek); }, rollback: done });
+};
+function juBatalKirim(ids) {
+  const s = S.ju; if (!ids.length) return;
+  persist('juara.tandai', { eventId: s.ev, items: ids.map(id => ({ kategoriId: id, ok: false })) }, { ok: r => { toast(r.message, 'ok'); juTerapkan(r.data.cek); } });
+}
+ACT.juBatal = () => { const ids = juPilihIds().filter(id => juNomor(id).cek); if (!ids.length) { toast('Tidak ada nomor terpilih yang sudah ditandai.', 'bad'); return; } confirmBox('Batalkan tanda "sudah dikroscek" pada ' + ids.length + ' nomor?', () => juBatalKirim(ids), 'Ya, batalkan tanda'); };
+ACT.juBatal1 = el => { const n = juNomor(el.dataset.id); if (!n) return; confirmBox('Batalkan tanda "sudah dikroscek" pada nomor "' + n.nama + '"?', () => juBatalKirim([n.id]), 'Ya, batalkan tanda'); };
+/** Terapkan balasan server ke data yang sudah dimuat (tanpa memuat ulang seluruh rekap). */
+function juTerapkan(cek) {
+  const s = S.ju; if (!s.d) return;
+  Object.keys(cek || {}).forEach(id => { const n = juNomor(id); if (n) n.cek = cek[id]; });
+  s.pilih = {}; juRingkasHitung(); juRender();
+}
+
+/* ── Tab 2: rekap medali ── */
+const JU_RK = [['sekolah', 'Sekolah'], ['dojo', 'Dojo'], ['atlet', 'Atlet'], ['cabor', 'Per cabor']];
+function juRekap() {
+  const s = S.ju, d = s.d, beda = d.temuan.filter(t => t.kode === 'MEDALI_BEDA'), adm = S.me && S.me.role === 'super';
+  return '<div class="sk-hint" style="margin-bottom:10px">Angka di sini dihitung dengan cara yang sama seperti klasemen medali di situs publik (satu medali per nomor untuk sekolah dan dojo, tim beregu dihitung sekali).</div>' +
+    (beda.length ? '<div class="box-soft" style="border-left:4px solid var(--red)">' + ic('exclamation-triangle') + ' <b>Klasemen di situs belum sinkron dengan podium.</b> ' + esc(beda[0].rincian) + (adm ? ' <button class="btn-sk btn-red btn-sm" data-act="juHitung">' + ic('arrow-repeat') + ' Hitung ulang klasemen medali</button>' : ' Minta Super Admin menekan "Hitung ulang klasemen medali".') + '</div>' :
+      '<div class="box-soft" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + ic('check2-circle') + ' Klasemen di situs sudah sesuai dengan podium.' + (adm ? ' <button class="btn-sk btn-ghost btn-sm" data-act="juHitung">' + ic('arrow-repeat') + ' Hitung ulang klasemen medali</button>' : '') + '</div>') +
+    '<div class="ju-bar"><div class="seg" role="tablist" aria-label="Rekap menurut">' + JU_RK.map(t => '<button role="tab" class="' + (s.rk === t[0] ? 'on' : '') + '" aria-selected="' + (s.rk === t[0]) + '" data-act="juRk" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
+    (s.rk === 'cabor' ? '' : '<div class="fld" style="flex:1 1 220px;margin:0"><label for="juRq" class="sr-only">Cari</label><input id="juRq" class="in" type="search" data-in="juRq" value="' + esc(s.rq) + '" placeholder="Cari nama…" aria-label="Cari nama"></div>') + '</div><div id="juRekapList"></div>';
+}
+ACT.juRk = el => { S.ju.rk = el.dataset.v; S.ju.rpage = 1; S.ju.rq = ''; juRender(); };
+INP.juRq = debounce(el => { S.ju.rq = el.value; S.ju.rpage = 1; juRekapList(); }, 150);
+ACT.juHitung = el => { const done = busy(el, 'Menghitung…'); persist('maint.run', { op: 'medali' }, { ok: r => { done(); toast(r.message || 'Klasemen medali dihitung ulang.', 'ok'); juMuat(); }, rollback: done }); };
+function juPeringkat(l) { let prev = null, no = 0; return l.map((x, i) => { if (!prev || x.emas !== prev.emas || x.perak !== prev.perak || x.perunggu !== prev.perunggu) no = i + 1; prev = x; return Object.assign({ _no: no }, x); }); }
+function juRekapList() {
+  const b = $('#juRekapList'), s = S.ju; if (!b || !s.d) return;
+  const jenis = s.rk, R = s.d.rekap;
+  if (jenis === 'cabor') {
+    b.innerHTML = !R.cabor.length ? empty('trophy', 'Belum ada nomor.') : '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt"><thead><tr><th>Cabor</th><th class="r">Nomor</th><th class="r">Sudah ada juara</th><th class="r">Emas</th><th class="r">Perak</th><th class="r">Perunggu</th></tr></thead><tbody>' +
+      R.cabor.map(c => '<tr><td data-l="Cabor"><b>' + esc(c.nama) + '</b></td><td class="r tab-num" data-l="Nomor">' + c.nomor + '</td><td class="r tab-num" data-l="Sudah ada juara">' + c.berjuara + '</td><td class="r tab-num" data-l="Emas"><span class="med g">' + c.emas + '</span></td><td class="r tab-num" data-l="Perak"><span class="med s">' + c.perak + '</span></td><td class="r tab-num" data-l="Perunggu"><span class="med b">' + c.perunggu + '</span></td></tr>').join('') + '</tbody></table></div></div>' +
+      '<div class="muted" style="font-size:12px;margin-top:6px">Angka per cabor menghitung jumlah podium (satu tim beregu = satu medali), bukan jumlah atlet.</div>';
+    return;
+  }
+  const q = s.rq.trim().toLowerCase(), all = juPeringkat(R[jenis]), l = q ? all.filter(x => String(x.nama).toLowerCase().indexOf(q) >= 0) : all, pages = Math.max(1, Math.ceil(l.length / JU_PER)); if (s.rpage > pages) s.rpage = pages;
+  b.innerHTML = !all.length ? empty('trophy', 'Belum ada medali yang tercatat untuk event ini.') : !l.length ? empty('search', 'Tidak ada yang cocok.') :
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + l.length + ' ' + (jenis === 'atlet' ? 'atlet' : jenis) + ' peraih medali</div><div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt"><thead><tr><th style="width:56px">#</th><th>' + (jenis === 'atlet' ? 'Atlet' : jenis === 'dojo' ? 'Dojo' : 'Sekolah') + '</th><th class="r">Emas</th><th class="r">Perak</th><th class="r">Perunggu</th><th class="r">Total</th><th class="r">Poin</th></tr></thead><tbody>' +
+    l.slice((s.rpage - 1) * JU_PER, s.rpage * JU_PER).map(x => '<tr><td data-l="Peringkat"><span class="rank' + (x._no <= 3 ? ' g' + x._no : '') + '">' + x._no + '</span></td><td data-l="' + (jenis === 'atlet' ? 'Atlet' : jenis === 'dojo' ? 'Dojo' : 'Sekolah') + '"><b>' + esc(x.nama) + '</b></td><td class="r tab-num" data-l="Emas"><span class="med g">' + x.emas + '</span></td><td class="r tab-num" data-l="Perak"><span class="med s">' + x.perak + '</span></td><td class="r tab-num" data-l="Perunggu"><span class="med b">' + x.perunggu + '</span></td><td class="r tab-num" data-l="Total">' + x.total + '</td><td class="r tab-num" data-l="Poin">' + x.poin + '</td></tr>').join('') + '</tbody></table></div></div>' + juPager('r', s.rpage, l.length);
+}
+
+/* ── Tab 3: temuan kroscek ── */
+function juTemuan() {
+  const s = S.ju, d = s.d, r = d.ringkas, kode = {}; d.temuan.forEach(t => { kode[t.kode] = (kode[t.kode] || 0) + 1; });
+  return '<div class="ju-bar"><div class="seg" role="tablist" aria-label="Tingkat temuan">' + [['', 'Semua (' + d.temuan.length + ')'], ['err', 'Perbaiki (' + r.err + ')'], ['warn', 'Periksa (' + r.warn + ')'], ['info', 'Info (' + r.info + ')']].map(t => '<button role="tab" class="' + (s.tl === t[0] ? 'on' : '') + '" aria-selected="' + (s.tl === t[0]) + '" data-act="juTl" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
+    '<div class="fld" style="flex:1 1 240px;margin:0"><label for="juTk" class="sr-only">Jenis temuan</label><select id="juTk" class="in" data-ch="juTk" aria-label="Jenis temuan">' + selOpts(Object.keys(kode).sort((a, b) => ['err', 'warn', 'info'].indexOf(JU_TINGKAT(a)) - ['err', 'warn', 'info'].indexOf(JU_TINGKAT(b)) || a.localeCompare(b)).map(k => [k, juKodeNama(k) + ' (' + kode[k] + ')']), s.tk, 'Semua jenis temuan') + '</select></div></div>' +
+    '<div id="juTemuanList"></div>' +
+    '<details class="faq-g" style="margin-top:14px"><summary><b>Arti setiap temuan</b></summary><div class="tbl-scroll"><table class="t"><thead><tr><th>Tingkat</th><th>Temuan</th><th>Artinya &amp; yang perlu dilakukan</th></tr></thead><tbody>' +
+    Object.keys(JU_KODE).sort((a, b) => ['err', 'warn', 'info'].indexOf(JU_TINGKAT(a)) - ['err', 'warn', 'info'].indexOf(JU_TINGKAT(b))).map(k => '<tr><td>' + juPill(JU_TG[JU_TINGKAT(k)][0], JU_TG[JU_TINGKAT(k)][1]) + '</td><td><b>' + esc(JU_KODE[k][0]) + '</b></td><td>' + esc(JU_KODE[k][1]) + '</td></tr>').join('') + '</tbody></table></div></details>';
+}
+const JU_TK_MAP = { YATIM_ATLET: 'err', YATIM_NOMOR: 'err', PERINGKAT_ANEH: 'err', GANDA_PERINGKAT: 'err', PODIUM_BOLONG: 'err', BELUM_TERDAFTAR: 'err', BERKAS_DITOLAK: 'err', JK_BEDA: 'err', MEDALI_BEDA: 'err', BELUM_JUARA: 'warn', PODIUM_KURANG: 'warn', JUARA_KEMBAR: 'warn', BERKAS_MENUNGGU: 'warn', DATA_KURANG: 'warn', SKOR_BEDA: 'warn', SERTIF_BEDA: 'warn', SERTIF_YATIM: 'warn', SERTIF_BELUM: 'info' };
+function JU_TINGKAT(k) { return JU_TK_MAP[k] || 'info'; }
+ACT.juTl = el => { S.ju.tl = el.dataset.v; S.ju.tpage = 1; juRender(); };
+INP.juTk = el => { S.ju.tk = el.value; S.ju.tpage = 1; juTemuanList(); };
+function juTemuanData() {
+  const s = S.ju, ord = { err: 0, warn: 1, info: 2 };
+  return s.d.temuan.filter(t => (!s.tl || t.tingkat === s.tl) && (!s.tk || t.kode === s.tk)).sort((a, b) => ord[a.tingkat] - ord[b.tingkat] || a.kode.localeCompare(b.kode) || String(a.nomor).localeCompare(String(b.nomor)));
+}
+function juTemuanList() {
+  const b = $('#juTemuanList'), s = S.ju; if (!b || !s.d) return;
+  const l = juTemuanData(), pages = Math.max(1, Math.ceil(l.length / JU_PER)); if (s.tpage > pages) s.tpage = pages;
+  b.innerHTML = !s.d.temuan.length ? '<div class="empty">' + ic('check2-circle') + '<div>Tidak ada temuan. Data juara tampak bersih.</div></div>' : !l.length ? empty('search', 'Tidak ada temuan untuk filter ini.') :
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + l.length + ' temuan</div><div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt"><thead><tr><th>Tingkat</th><th>Temuan</th><th>Nomor</th><th>Rincian</th><th></th></tr></thead><tbody>' +
+    l.slice((s.tpage - 1) * JU_PER, s.tpage * JU_PER).map(t => '<tr><td data-l="Tingkat">' + juPill(JU_TG[t.tingkat][0], JU_TG[t.tingkat][1]) + '</td><td data-l="Temuan"><b>' + esc(juKodeNama(t.kode)) + '</b></td><td data-l="Nomor">' + (t.nomor ? esc(t.nomor) : '<span class="muted">Seluruh event</span>') + '</td><td data-l="Rincian" style="text-align:left">' + esc(t.rincian) + '</td><td data-l="">' + (t.katId ? '<button class="btn-sk btn-ghost btn-sm" data-act="juLihat" data-id="' + esc(t.katId) + '">' + ic('box-arrow-up-right') + ' Lihat nomor</button>' : '<button class="btn-sk btn-ghost btn-sm" data-act="juKeRekap">' + ic('bar-chart-line') + ' Lihat rekap</button>') + '</td></tr>').join('') + '</tbody></table></div></div>' + juPager('t', s.tpage, l.length);
+}
+ACT.juLihat = el => { const s = S.ju, id = el.dataset.id; if (!juNomor(id)) return; s.tab = 'daftar'; s.only = id; s.open[id] = true; s.page = 1; juRender(); };
+ACT.juKeRekap = () => { S.ju.tab = 'rekap'; juRender(); };
+
+/* ── Ekspor Excel & cetak ── */
+const juKode = () => String((S.ju.d.event || {}).Kode || (S.ju.d.event || {}).ID || 'event').toLowerCase();
+function juBarisFlat() {
+  const rows = [];
+  S.ju.d.nomor.forEach(n => n.podium.forEach(e => e.anggota.forEach(a => rows.push({
+    Cabor: n.cabor, Kode: n.kode, Nomor: n.nama, Peringkat: e.rank, 'Nama atlet': a.nama, JK: a.jk || '', Sekolah: a.sekolah || '', Dojo: a.dojo || '', Tim: e.tim ? 'ya' : '',
+    Nilai: e.nilai || '', Pendaftaran: a.hilang ? 'Atlet tidak ada' : juRegT(a.reg), Sertifikat: a.hilang ? '' : juSertT(a.sert), 'Status nomor': (JU_ST[n.status] || JU_ST.kosong)[1],
+    'Dikroscek oleh': n.cek ? n.cek.oleh : '', 'Waktu kroscek': n.cek ? n.cek.waktu : '', 'Catatan kroscek': n.cek ? n.cek.catatan : '', 'Podium berubah': n.cek && n.cek.berubah ? 'ya' : ''
+  }))));
+  return rows;
+}
+ACT.juXls = async el => {
+  const s = S.ju; if (!s.d) return; const done = busy(el, 'Menyiapkan…');
+  try {
+    const R = s.d.rekap, med = l => juPeringkat(l).map(x => ({ '#': x._no, Nama: x.nama, Emas: x.emas, Perak: x.perak, Perunggu: x.perunggu, Total: x.total, Poin: x.poin }));
+    await xlsx('daftar-juara-' + juKode() + '.xlsx', [
+      ['Daftar Juara', juBarisFlat()], ['Rekap Sekolah', med(R.sekolah)], ['Rekap Dojo', med(R.dojo)], ['Rekap Atlet', med(R.atlet)],
+      ['Rekap Cabor', R.cabor.map(c => ({ Cabor: c.nama, Nomor: c.nomor, 'Sudah ada juara': c.berjuara, Emas: c.emas, Perak: c.perak, Perunggu: c.perunggu }))],
+      ['Temuan', s.d.temuan.map(t => ({ Tingkat: JU_TG[t.tingkat][1], Temuan: juKodeNama(t.kode), Nomor: t.nomor || 'Seluruh event', Rincian: t.rincian }))]
+    ]);
+    toast('Excel daftar juara diunduh.', 'ok');
+  } catch (e) { toast('Gagal membuat Excel: ' + e.message, 'bad'); }
+  finally { done(); }
+};
+ACT.juCetak = () => {
+  const s = S.ju; if (!s.d) return; const d = s.d, e = (S.a.Event || []).find(x => x.ID === s.ev) || d.event, cab = {};
+  d.nomor.filter(n => n.podium.length).forEach(n => { (cab[n.cabor] = cab[n.cabor] || []).push(n); });
+  const sel = (n, r) => n.podium.filter(x => x.rank === r).map(x => '<div><b>' + esc(x.nama) + '</b><br><span class="muted">' + esc([x.sekolah, x.dojo].filter(Boolean).join(' • ')) + '</span></div>').join('') || '—';
+  const medT = (judul, l) => !l.length ? '' : '<h2>' + judul + '</h2><table><thead><tr><th>#</th><th>Nama</th><th class="r">Emas</th><th class="r">Perak</th><th class="r">Perunggu</th><th class="r">Total</th></tr></thead><tbody>' + juPeringkat(l).map(x => '<tr><td>' + x._no + '</td><td>' + esc(x.nama) + '</td><td class="r">' + x.emas + '</td><td class="r">' + x.perak + '</td><td class="r">' + x.perunggu + '</td><td class="r">' + x.total + '</td></tr>').join('') + '</tbody></table>';
+  const mslh = d.temuan.filter(t => t.tingkat !== 'info');
+  const html = phead(e, 'Daftar & Rekap Juara') + '<div class="muted">Dicetak ' + esc(nowId()) + ' • ' + d.ringkas.berjuara + ' dari ' + d.ringkas.nomor + ' nomor sudah ada juara • ' + d.ringkas.emas + ' emas, ' + d.ringkas.perak + ' perak, ' + d.ringkas.perunggu + ' perunggu</div>' +
+    Object.keys(cab).sort().map(c => '<h2>' + esc(c) + '</h2><table><thead><tr><th>Nomor</th><th>Juara 1</th><th>Juara 2</th><th>Juara 3</th><th>Kroscek</th></tr></thead><tbody>' + cab[c].map(n => '<tr><td><b>' + esc(n.nama) + '</b></td><td>' + sel(n, 1) + '</td><td>' + sel(n, 2) + '</td><td>' + sel(n, 3) + '</td><td>' + (n.cek ? (n.cek.berubah ? 'Podium berubah' : '✓ ' + esc(n.cek.oleh)) : '') + '</td></tr>').join('') + '</tbody></table>').join('') +
+    '<div class="pb"></div>' + medT('Klasemen medali sekolah', d.rekap.sekolah) + medT('Klasemen medali dojo', d.rekap.dojo) +
+    (mslh.length ? '<h2>Temuan yang perlu ditindaklanjuti (' + mslh.length + ')</h2><table><thead><tr><th>Tingkat</th><th>Temuan</th><th>Nomor</th><th>Rincian</th></tr></thead><tbody>' + mslh.slice(0, 200).map(t => '<tr><td>' + esc(JU_TG[t.tingkat][1]) + '</td><td>' + esc(juKodeNama(t.kode)) + '</td><td>' + esc(t.nomor || 'Seluruh event') + '</td><td>' + esc(t.rincian) + '</td></tr>').join('') + '</tbody></table>' : '') +
+    '<table style="margin-top:28px"><tbody><tr><td style="height:70px;width:50%">Dikroscek oleh:<br><br><br>(................................)</td><td>Disahkan oleh:<br><br><br>(................................)</td></tr></tbody></table>';
+  printHtml('Daftar & Rekap Juara', html, 'daftar-juara-' + juKode() + '.html');
+};
+const nowId = () => new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' });
+
+/* ── ganti akun: kosongkan data lama ── */
+const _juLogout = ACT.logout; ACT.logout = function (el) { S.ju = juBaru(); return _juLogout.apply(this, arguments); };
+/* ══ v5.4.0 — CEK PESERTA (nama peserta, total peserta, dan edit data peserta) ══
+ * Menu admin untuk Super Admin, Operator Skor, dan Verifikator Berkas. Semua penyaringan, hitungan, dan halaman dihitung di server
+ * (peserta.cek / peserta.rekap), sehingga tetap ringan untuk puluhan ribu atlet:
+ *   • Ringkasan angka: total atlet terdaftar, disetujui/menunggu/ditolak/belum daftar, putra/putri, entri nomor, kontingen, sekolah, dojo, official.
+ *   • Daftar nama peserta + filter (nama/NIK/sekolah, status, JK, kondisi data, nomor, cabor) — tanpa menampilkan NIK/HP di daftar.
+ *   • Rekap per sekolah / dojo / kontingen / nomor / cabor / wilayah / tingkat / jenis kelamin; klik "Lihat atlet" untuk menelusuri.
+ *   • Lihat & ubah data peserta: validasi sama dengan pendaftaran, "Periksa perubahan" (dampak ke nomor, tim, ID card, medali) sebelum disimpan.
+ */
+const PC_ST = { disetujui: ['pill-ok', 'Disetujui'], menunggu: ['pill-warn', 'Menunggu'], ditolak: ['pill-bad', 'Ditolak'], belum: ['pill-gray', 'Belum daftar'] };
+const PC_STATUS = [['daftar', 'Terdaftar (disetujui + menunggu)'], ['disetujui', 'Disetujui'], ['menunggu', 'Menunggu verifikasi'], ['ditolak', 'Ditolak'], ['belum', 'Belum mendaftar'], ['', 'Semua data induk']];
+const PC_KOND = [['bio', 'Biodata kurang'], ['berkas', 'Berkas kurang'], ['lengkap', 'Biodata & berkas lengkap'], ['ganda', 'Kemungkinan data ganda'], ['ubah', 'Ada pengajuan perubahan']];
+const PC_URUT = [['nama', 'Nama A–Z'], ['sekolah', 'Sekolah'], ['status', 'Status'], ['terbaru', 'Terbaru ditambahkan']];
+const PC_GRUP = [['sekolah', 'Sekolah'], ['dojo', 'Dojo'], ['akun', 'Kontingen'], ['nomor', 'Nomor'], ['cabor', 'Cabor'], ['wilayah', 'Wilayah'], ['tingkat', 'Tingkat'], ['jk', 'Jenis kelamin']];
+const PC_PERS = [[25, '25 / halaman'], [50, '50 / halaman'], [100, '100 / halaman'], [200, '200 / halaman']];
+const PC_RPER = 50;
+/* [kunci, label, jenis, maks, petunjuk] — urutan sama dengan formulir ubah */
+const PC_FORM = [
+  ['Identitas', [['Nama', 'Nama lengkap', 'text', 100], ['NIK', 'NIK (16 digit)', 'num', 16], ['NISN', 'NISN (10 digit)', 'num', 10], ['NIKKenshi', 'No. KTA / ID anggota federasi', 'text', 40],
+    ['TempatLahir', 'Tempat lahir', 'text', 60], ['TglLahir', 'Tanggal lahir', 'date'], ['JK', 'Jenis kelamin', 'jk']]],
+  ['Sekolah & klub', [['Tingkat', 'Tingkat sekolah', 'tingkat'], ['Kelas', 'Kelas (1–12)', 'num', 2], ['SekolahNama', 'Nama sekolah', 'text', 120], ['Wilayah', 'Wilayah / kota sekolah', 'text', 60],
+    ['DojoNama', 'Dojo / klub', 'text', 120], ['Sabuk', 'Tingkatan / sabuk (mis. Kyu 5)', 'text', 20], ['Berat', 'Berat badan (kg)', 'dec', 6]]],
+  ['Kontak', [['Telp', 'No. HP atlet', 'tel', 20], ['NamaOrtu', 'Nama orang tua / wali', 'text', 100], ['TelpOrtu', 'No. HP orang tua / wali', 'tel', 20], ['Email', 'Email', 'email', 120]]]
+];
+function pcBaru() { return { ev: '', uid: '', tab: 'daftar', d: null, loading: false, err: '', seq: 0, t: 0, q: '', status: 'daftar', jk: '', kond: '', nomorId: '', caborId: '', urut: 'nama', sp: null, hal: 1, per: 50,
+  rk: 'sekolah', rd: null, rdG: '', rdEv: null, rLoad: false, rErr: '', rseq: 0, rq: '', rhal: 1, det: null }; }
+S.pc = pcBaru();
+const pcRender = () => { if (S.view === 'a-peserta') mount('a-peserta', true); };
+const pcN = n => Number(n || 0).toLocaleString('id-ID');
+const pcPill = (kls, t, x) => '<span class="pill ' + kls + '"' + (x ? ' ' + x : '') + '>' + t + '</span>';
+const pcJk = jk => jk === 'L' ? 'Putra' : jk === 'P' ? 'Putri' : '—';
+
+/* ── Rute & menu ── */
+ROUTES['a-peserta'] = {
+  admin: true, roles: ['super', 'pengisi', 'pengecek'], title: 'Cek Peserta', keep: true,
+  onShow() {
+    const uid = S.me ? S.me.email : '';
+    if (S.pc.uid !== uid) { S.pc = pcBaru(); S.pc.uid = uid; }
+    const s = S.pc; if (!s.ev && !s.d) s.ev = (activeEvent() || {}).ID || '';
+    if (!s.loading && (!s.d || Date.now() - s.t > 60000)) pcMuat(); else pcRender();
+  },
+  render(el) {
+    const s = S.pc;
+    el.innerHTML = '<div class="adm-h"><div><h1>Cek peserta</h1><div class="muted">Lihat nama &amp; total peserta, telusuri per sekolah / dojo / nomor, dan perbaiki data peserta bila ada kesalahan isian.</div></div>' +
+      '<div class="adm-actions"><button class="btn-sk btn-ghost" data-act="pcSegar"' + (s.loading ? ' disabled' : '') + '>' + ic('arrow-clockwise') + ' Segarkan</button>' +
+      '<button class="btn-sk btn-ghost" data-act="pcCetak"' + (!s.d ? ' disabled' : '') + '>' + ic('printer') + ' Cetak</button>' +
+      '<button class="btn-sk btn-green" data-act="pcXls"' + (!s.d ? ' disabled' : '') + '>' + ic('file-earmark-spreadsheet') + ' Unduh Excel</button></div></div>' +
+      '<div class="ju-bar"><div class="fld"><label for="pcEv">Event</label><select id="pcEv" class="in" data-ch="pcEv">' + selOpts(evOpts(), s.ev, 'Semua event') + '</select></div></div>' +
+      '<div id="pcMain" aria-live="polite">' + pcIsi() + '</div>';
+    pcBadan();
+  }
+};
+if (!ADM_MENU.some(m => m[0] === 'a-peserta')) { const i = ADM_MENU.findIndex(m => m[0] === 'a-master'); ADM_MENU.splice(i < 0 ? ADM_MENU.length : i + 1, 0, ['a-peserta', 'Cek Peserta', 'person-lines-fill', ['super', 'pengisi', 'pengecek']]); }
+
+/* ── Parameter & pemuatan daftar ── */
+function pcParam(x) {
+  const s = S.pc, p = { eventId: s.ev, q: s.q, status: s.status, jk: s.jk, nomorId: s.nomorId, caborId: s.caborId, urut: s.urut, hal: s.hal, per: s.per };
+  const k = s.kond; if (k === 'bio') p.bio = 'kurang'; else if (k === 'berkas') p.berkas = 'kurang'; else if (k === 'lengkap') { p.bio = 'lengkap'; p.berkas = 'lengkap'; } else if (k === 'ganda') p.ganda = true; else if (k === 'ubah') p.ubah = true;
+  if (s.sp) p[s.sp.k] = s.sp.v;
+  return Object.assign(p, x || {});
+}
+async function pcMuat() {
+  const s = S.pc, my = ++s.seq; s.loading = true; s.err = '';
+  if (!s.d) pcRender(); else pcBusy(true);
+  try {
+    const r = await api('peserta.cek', pcParam());
+    if (S.pc !== s || my !== s.seq) return;                       // filter diganti / sesi berganti saat memuat
+    s.loading = false;
+    if (r && r.success) { s.d = r.data; s.hal = r.data.hal; s.t = Date.now(); s.err = ''; } else s.err = (r && r.message) || 'Gagal memuat daftar peserta.';
+  } catch (e) { if (S.pc !== s || my !== s.seq) return; s.loading = false; s.err = e.message; }
+  if (S.view !== 'a-peserta') return;
+  if (s.tab === 'daftar' && $('#pcList')) { pcKpiIsi(); pcList(); pcBusy(false); } else pcRender();
+}
+function pcBusy(on) { const b = $('#pcList'); if (b) { b.classList.toggle('pc-busy', !!on); b.setAttribute('aria-busy', on ? 'true' : 'false'); } }
+INP.pcEv = el => { const s = S.pc; s.ev = el.value; s.nomorId = ''; s.caborId = ''; s.hal = 1; s.rd = null; s.d = null; pcMuat(); };
+ACT.pcSegar = () => { const s = S.pc; if (s.loading) return; s.rd = null; pcMuat(); };
+
+/* ── Isi utama: ringkasan + tab ── */
+function pcIsi() {
+  const s = S.pc, d = s.d;
+  if (s.loading && !d) return '<div class="kpis pc-kpis" style="margin-bottom:14px">' + '<div class="skel" style="height:92px"></div>'.repeat(5) + '</div><div class="skel" style="height:260px"></div>';
+  if (s.err && !d) return '<div class="card-sk edge-red"><p class="err-t">' + ic('exclamation-triangle') + ' ' + esc(s.err) + '</p><button class="btn-sk btn-navy" data-act="pcSegar">' + ic('arrow-clockwise') + ' Coba lagi</button></div>';
+  if (!d) return '';
+  return '<div id="pcKpi">' + pcKpi() + '</div><div class="tabs" role="tablist">' + [['daftar', 'Daftar peserta', 'list-ul'], ['rekap', 'Rekap', 'bar-chart-line']].map(t =>
+    '<button role="tab" aria-selected="' + (s.tab === t[0]) + '" class="' + (s.tab === t[0] ? 'on' : '') + '" data-act="pcTab" data-v="' + t[0] + '">' + ic(t[2]) + ' ' + t[1] + '</button>').join('') + '</div><div id="pcBody"></div>';
+}
+function pcKpi() {
+  const d = S.pc.d, r = d.ringkas, ev = d.event, tanpaJk = r.atlet - r.putra - r.putri;
+  const k = (judul, nilai, sub) => '<div class="kpi"><small>' + judul + '</small><b>' + nilai + '</b><div class="muted" style="font-size:12px">' + sub + '</div></div>';
+  return '<div class="kpis pc-kpis" style="margin-bottom:14px">' +
+    k('Atlet terdaftar', pcN(r.atlet), 'Disetujui ' + pcN(r.disetujui) + ' • menunggu ' + pcN(r.menunggu) + (r.ditolak ? ' • ditolak ' + pcN(r.ditolak) : '') + '<br>Belum daftar ' + pcN(r.belum) + ' dari ' + pcN(r.master) + ' data induk' + (ev && ev.kuota ? '<br>Kuota event ' + pcN(ev.kuota) + (r.atlet > ev.kuota ? ' <span style="color:var(--danger)">(melebihi ' + pcN(r.atlet - ev.kuota) + ')</span>' : ' • sisa ' + pcN(ev.kuota - r.atlet)) : '')) +
+    k('Putra / Putri', '<span>' + pcN(r.putra) + '</span> <span class="muted" style="font:600 16px Inter">/</span> <span>' + pcN(r.putri) + '</span>', 'dari atlet terdaftar' + (tanpaJk > 0 ? '<br><span style="color:var(--danger)">' + pcN(tanpaJk) + ' belum diisi jenis kelaminnya</span>' : '')) +
+    k('Entri nomor', pcN(r.entri), r.atlet ? 'rata-rata ' + (r.entri / r.atlet).toFixed(1).replace('.', ',') + ' nomor per atlet' : 'belum ada entri') +
+    k('Kontingen', pcN(r.kontingen), pcN(r.sekolah) + ' sekolah • ' + pcN(r.dojo) + ' dojo<br>' + pcN(r.official) + ' official') +
+    k('Kelengkapan data', pcN(r.lengkap) + ' <span class="muted" style="font:600 16px Inter">/ ' + pcN(r.atlet) + '</span>', 'lengkap biodata &amp; berkas' + '<div class="pc-lnk">' +
+      (r.bioKurang ? '<button class="link" data-act="pcKond" data-v="bio">' + pcN(r.bioKurang) + ' biodata kurang</button>' : '') + (r.berkasKurang ? '<button class="link" data-act="pcKond" data-v="berkas">' + pcN(r.berkasKurang) + ' berkas kurang</button>' : '') +
+      (r.ganda ? '<button class="link" data-act="pcKond" data-v="ganda">' + pcN(r.ganda) + ' mungkin ganda</button>' : '') + (r.ubah ? '<button class="link" data-act="pcKond" data-v="ubah">' + pcN(r.ubah) + ' pengajuan ubah</button>' : '') + '</div>') +
+    '</div>';
+}
+function pcKpiIsi() { const b = $('#pcKpi'); if (b && S.pc.d) b.innerHTML = pcKpi(); const x = $('[data-act="pcXls"]'), c = $('[data-act="pcCetak"]'); if (x) x.disabled = !S.pc.d; if (c) c.disabled = !S.pc.d; }
+function pcBadan() {
+  const b = $('#pcBody'), s = S.pc; if (!b || !s.d) return;
+  if (s.tab === 'daftar') { b.innerHTML = pcBarDaftar() + '<div id="pcChip"></div><div id="pcList" aria-live="polite"></div>'; pcList(); }
+  else { b.innerHTML = pcBarRekap() + '<div id="pcRekap" aria-live="polite"></div>'; if (!s.rd || s.rdG !== s.rk || s.rdEv !== s.ev) pcRekapMuat(); else pcRekapList(); }
+}
+ACT.pcTab = el => { const s = S.pc; s.tab = el.dataset.v; pcRender(); };
+ACT.pcKond = el => { const s = S.pc; s.kond = el.dataset.v; s.status = 'daftar'; s.hal = 1; s.tab = 'daftar'; pcRender(); pcMuat(); };
+
+/* ── Tab 1: daftar peserta ── */
+function pcOpsiNomor() {
+  const s = S.pc; if (!s.ev) return [];
+  return (S.a.Kategori || []).filter(k => k.EventID === s.ev).sort((a, b) => (Number(a.Urut) || 0) - (Number(b.Urut) || 0) || String(a.Kode).localeCompare(String(b.Kode))).map(k => [k.ID, (k.Kode ? k.Kode + ' · ' : '') + nomorNama(k)]);
+}
+function pcOpsiCabor() {
+  const s = S.pc, ids = {}; (S.a.Kategori || []).forEach(k => { if (!s.ev || k.EventID === s.ev) ids[k.CaborID] = 1; });
+  return (S.a.Cabor || []).filter(c => ids[c.ID]).map(c => [c.ID, c.Nama]);
+}
+function pcBarDaftar() {
+  const s = S.pc;
+  return '<div class="ju-bar pc-bar"><div class="fld" style="flex:2 1 260px"><label for="pcQ">Cari nama, NIK, NISN, sekolah, dojo, kontingen</label><input id="pcQ" class="in" type="search" data-in="pcQ" value="' + esc(s.q) + '" placeholder="mis. Andi, SDN 01, 3171…" autocomplete="off"></div>' +
+    '<div class="fld"><label for="pcSt">Status pendaftaran</label><select id="pcSt" class="in" data-ch="pcSt">' + selOpts(PC_STATUS, s.status, '') + '</select></div>' +
+    '<div class="fld"><label for="pcJk">Jenis kelamin</label><select id="pcJk" class="in" data-ch="pcJk">' + selOpts([['L', 'Putra'], ['P', 'Putri']], s.jk, 'Semua') + '</select></div>' +
+    '<div class="fld"><label for="pcKd">Kondisi data</label><select id="pcKd" class="in" data-ch="pcKd">' + selOpts(PC_KOND, s.kond, 'Semua kondisi') + '</select></div>' +
+    '<div class="fld"><label for="pcNo">Nomor</label><select id="pcNo" class="in" data-ch="pcNo"' + (s.ev ? '' : ' disabled') + '>' + selOpts(pcOpsiNomor(), s.nomorId, s.ev ? 'Semua nomor' : 'Pilih event dulu') + '</select></div>' +
+    '<div class="fld"><label for="pcCb">Cabor</label><select id="pcCb" class="in" data-ch="pcCb">' + selOpts(pcOpsiCabor(), s.caborId, 'Semua cabor') + '</select></div>' +
+    '<div class="fld"><label for="pcUr">Urutkan</label><select id="pcUr" class="in" data-ch="pcUr">' + selOpts(PC_URUT, s.urut, '') + '</select></div></div>';
+}
+const pcCari = (f) => { const s = S.pc; s.hal = 1; f(); pcMuat(); };
+INP.pcQ = debounce(el => pcCari(() => { S.pc.q = el.value; }), 300);
+INP.pcSt = el => pcCari(() => { S.pc.status = el.value; });
+INP.pcJk = el => pcCari(() => { S.pc.jk = el.value; });
+INP.pcKd = el => pcCari(() => { S.pc.kond = el.value; });
+INP.pcNo = el => pcCari(() => { S.pc.nomorId = el.value; });
+INP.pcCb = el => pcCari(() => { S.pc.caborId = el.value; });
+INP.pcUr = el => pcCari(() => { S.pc.urut = el.value; });
+INP.pcPer = el => pcCari(() => { S.pc.per = +el.value || 50; });
+ACT.pcLepasSp = () => pcCari(() => { S.pc.sp = null; });
+function pcChip() {
+  const b = $('#pcChip'), s = S.pc; if (!b) return;
+  b.innerHTML = s.sp ? '<div class="box-soft pc-chip">' + ic('funnel') + ' <span>Dibatasi pada <b>' + esc(s.sp.l) + '</b></span> <button class="btn-sk btn-ghost btn-sm" data-act="pcLepasSp">Lepas pembatasan</button></div>' : '';
+}
+function pcFlag(b) {
+  const f = [];
+  if (b.kb.length) f.push(pcPill('pill-warn', 'Biodata kurang', 'title="Kurang: ' + esc(b.kb.join(', ')) + '"'));
+  if (b.bk.length) f.push(pcPill('pill-gray', 'Berkas kurang ' + b.bk.length, 'title="Kurang: ' + esc(b.bk.join(', ')) + '"'));
+  if (b.gd) f.push(pcPill('pill-bad', 'Mungkin ganda', 'title="Ada atlet lain dengan nama dan tanggal lahir yang sama"'));
+  if (b.ub) f.push(pcPill('pill-up', 'Pengajuan ubah', 'title="Ada pengajuan perubahan biodata dari akun yang menunggu diperiksa"'));
+  return f.length ? '<div class="ju-fl">' + f.join('') + '</div>' : '';
+}
+function pcNomor(b) {
+  if (!b.n.length) return '<span class="muted">—</span>';
+  const l = b.n.slice(0, 3).map(x => '<span class="pill pill-gray pc-no' + (x[3] === 'ditolak' ? ' pc-no-x' : '') + '" title="' + esc(x[2] + ' • ' + (PC_ST[x[3]] || ['', x[3]])[1] + (x[4] ? ' • ' + x[4] : '')) + '">' + esc(x[1] || x[2]) + '</span>');
+  return '<div class="pc-cell">' + l.join(' ') + (b.n.length > 3 ? ' <span class="muted" style="font-size:12px">+' + (b.n.length - 3) + ' lagi</span>' : '') + '</div>';
+}
+function pcBaris(b) {
+  const st = PC_ST[b.st] || PC_ST.belum;
+  return '<tr data-who="' + esc(b.nama) + '"><td data-l="Atlet"><div class="pc-cell"><b>' + esc(b.nama) + '</b><div class="muted tab-num" style="font-size:12px">' + esc(b.id) + '</div>' + pcFlag(b) + '</div></td>' +
+    '<td data-l="JK / umur"><div class="pc-cell">' + pcJk(b.jk) + (b.umur >= 0 ? ' • ' + b.umur + ' th' : '') + '<div class="muted" style="font-size:12px">' + esc([b.tingkat && b.kelas ? b.tingkat + ' kelas ' + b.kelas : b.tingkat, b.sabuk].filter(Boolean).join(' • ') || '—') + '</div></div></td>' +
+    '<td data-l="Sekolah / dojo"><div class="pc-cell">' + (b.sek ? esc(b.sek) : '<span class="err-t">belum diisi</span>') + '<div class="muted" style="font-size:12px">' + esc([b.doj, b.wil].filter(Boolean).join(' • ') || '—') + '</div></div></td>' +
+    '<td data-l="Kontingen"><div class="pc-cell">' + (b.an ? esc(b.an) : '<span class="muted">—</span>') + (b.at ? '<div class="muted" style="font-size:12px">' + esc(b.at) + '</div>' : '') + '</div></td>' +
+    '<td data-l="Nomor">' + pcNomor(b) + '</td>' +
+    '<td data-l="Status"><div class="pc-cell">' + pcPill(st[0], st[1]) + (b.entri ? '<div class="muted" style="font-size:12px;margin-top:3px">' + b.entri + ' entri</div>' : '') + '</div></td>' +
+    '<td data-l="" class="r"><button class="btn-sk btn-navy btn-sm" data-act="pcBuka" data-id="' + esc(b.id) + '" aria-label="Lihat dan ubah data ' + esc(b.nama) + '">' + ic('pencil-square') + ' Lihat / ubah</button></td></tr>';
+}
+function pcPager(d) {
+  const pages = Math.max(1, Math.ceil(d.total / d.per));
+  return '<div class="pc-pager"><button class="btn-sk btn-ghost btn-sm" data-act="pcPg" data-p="' + Math.max(1, d.hal - 1) + '"' + (d.hal <= 1 ? ' disabled' : '') + '>' + ic('chevron-left') + ' Sebelumnya</button><span class="tab-num">Halaman ' + d.hal + ' dari ' + pages + '</span>' +
+    '<button class="btn-sk btn-ghost btn-sm" data-act="pcPg" data-p="' + Math.min(pages, d.hal + 1) + '"' + (d.hal >= pages ? ' disabled' : '') + '>Berikutnya ' + ic('chevron-right') + '</button>' +
+    '<select class="in" data-ch="pcPer" aria-label="Jumlah baris per halaman">' + selOpts(PC_PERS, d.per, '') + '</select></div>';
+}
+ACT.pcPg = el => { const s = S.pc; s.hal = +el.dataset.p || 1; pcMuat(); const t = $('#pcBody'); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+function pcList() {
+  const b = $('#pcList'), s = S.pc, d = s.d; if (!b || !d) return;
+  pcChip();
+  if (s.err) { b.innerHTML = '<div class="card-sk edge-red"><p class="err-t">' + ic('exclamation-triangle') + ' ' + esc(s.err) + '</p><button class="btn-sk btn-navy" data-act="pcSegar">' + ic('arrow-clockwise') + ' Coba lagi</button></div>'; return; }
+  const dari = (d.hal - 1) * d.per + 1, ke = Math.min(d.total, d.hal * d.per);
+  b.innerHTML = !d.total ? empty('search', s.q || s.kond || s.sp || s.jk || s.nomorId || s.caborId || s.status !== 'daftar' ? 'Tidak ada peserta yang cocok dengan filter.' : 'Belum ada peserta terdaftar' + (s.ev ? ' di event ini.' : '.')) :
+    '<div class="muted" style="font-size:13px;margin-bottom:8px"><b>' + pcN(d.total) + '</b> peserta' + (d.total > d.baris.length ? ' • menampilkan ' + pcN(dari) + '–' + pcN(ke) : '') + '</div>' +
+    '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt pc-t"><thead><tr><th>Atlet</th><th>JK / umur</th><th>Sekolah / dojo</th><th>Kontingen</th><th>Nomor</th><th>Status</th><th></th></tr></thead><tbody>' +
+    d.baris.map(pcBaris).join('') + '</tbody></table></div></div>' + pcPager(d);
+}
+
+/* ── Tab 2: rekap ── */
+function pcBarRekap() {
+  const s = S.pc;
+  return '<div class="ju-bar pc-bar"><div class="seg" role="tablist" aria-label="Kelompokkan rekap menurut">' + PC_GRUP.map(g => '<button role="tab" class="' + (s.rk === g[0] ? 'on' : '') + '" aria-selected="' + (s.rk === g[0]) + '" data-act="pcGrup" data-v="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
+    '<div class="fld" style="flex:1 1 220px"><label for="pcRq" class="sr-only">Cari di rekap</label><input id="pcRq" class="in" type="search" data-in="pcRq" value="' + esc(s.rq) + '" placeholder="Cari di rekap…" aria-label="Cari di rekap" autocomplete="off"></div></div>';
+}
+ACT.pcGrup = el => { const s = S.pc; s.rk = el.dataset.v; s.rhal = 1; s.rq = ''; s.rd = null; pcRender(); };
+INP.pcRq = debounce(el => { S.pc.rq = el.value; S.pc.rhal = 1; pcRekapList(); }, 150);
+async function pcRekapMuat() {
+  const s = S.pc, my = ++s.rseq, g = s.rk, ev = s.ev; s.rLoad = true; s.rErr = ''; pcRekapList();
+  try {
+    const r = await api('peserta.rekap', { eventId: ev, kelompok: g });
+    if (S.pc !== s || my !== s.rseq) return;
+    s.rLoad = false;
+    if (r && r.success) { s.rd = r.data; s.rdG = g; s.rdEv = ev; } else { s.rd = null; s.rErr = (r && r.message) || 'Gagal memuat rekap.'; }
+  } catch (e) { if (S.pc !== s || my !== s.rseq) return; s.rLoad = false; s.rd = null; s.rErr = e.message; }
+  pcRekapList();
+}
+const pcRekapBaris = () => { const s = S.pc, q = s.rq.trim().toLowerCase(); return !s.rd ? [] : s.rd.baris.filter(b => !q || (b.nama + ' ' + b.sub + ' ' + (b.kode || '')).toLowerCase().indexOf(q) >= 0); };
+function pcRekapList() {
+  const b = $('#pcRekap'), s = S.pc; if (!b) return;
+  if (s.rLoad) { b.innerHTML = '<div class="skel" style="height:220px"></div>'; return; }
+  if (s.rErr) { b.innerHTML = '<div class="card-sk edge-red"><p class="err-t">' + ic('exclamation-triangle') + ' ' + esc(s.rErr) + '</p><button class="btn-sk btn-navy" data-act="pcSegar">' + ic('arrow-clockwise') + ' Coba lagi</button></div>'; return; }
+  const d = s.rd; if (!d) { b.innerHTML = ''; return; }
+  const l = pcRekapBaris(), pages = Math.max(1, Math.ceil(l.length / PC_RPER)); if (s.rhal > pages) s.rhal = pages;
+  const nama = (PC_GRUP.find(g => g[0] === s.rk) || [0, ''])[1], j = d.jumlah, tim = s.rk === 'nomor';
+  b.innerHTML = !d.baris.length ? empty('bar-chart-line', 'Belum ada peserta terdaftar untuk direkap.') : !l.length ? empty('search', 'Tidak ada yang cocok.') :
+    '<div class="muted" style="font-size:13px;margin-bottom:8px"><b>' + pcN(l.length) + '</b> ' + esc(nama.toLowerCase()) + (l.length !== d.baris.length ? ' (dari ' + pcN(d.banyak) + ')' : '') + ' • ' + pcN(d.atletUnik) + ' atlet terdaftar (tiap atlet dihitung sekali)</div>' +
+    '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt pc-t"><thead><tr><th>' + esc(nama) + '</th><th class="r">Atlet</th><th class="r">Putra</th><th class="r">Putri</th><th class="r">Entri</th><th class="r">Disetujui</th><th class="r">Menunggu</th><th class="r">Biodata kurang</th><th class="r">Berkas kurang</th><th></th></tr></thead><tbody>' +
+    l.slice((s.rhal - 1) * PC_RPER, s.rhal * PC_RPER).map(x => '<tr><td data-l="' + esc(nama) + '"><div class="pc-cell"><b>' + esc((x.kode ? x.kode + ' · ' : '') + x.nama) + '</b>' + (x.sub ? '<div class="muted" style="font-size:12px">' + esc(x.sub) + '</div>' : '') + (tim && x.kuota ? '<div class="muted" style="font-size:12px">kuota ' + x.kuota + (x.atlet > x.kuota ? ' <span style="color:var(--danger)">• melebihi</span>' : '') + '</div>' : '') + '</div></td>' +
+      '<td class="r tab-num" data-l="Atlet"><b>' + pcN(x.atlet) + '</b></td><td class="r tab-num" data-l="Putra">' + pcN(x.putra) + '</td><td class="r tab-num" data-l="Putri">' + pcN(x.putri) + '</td><td class="r tab-num" data-l="Entri">' + pcN(x.entri) + '</td>' +
+      '<td class="r tab-num" data-l="Disetujui">' + pcN(x.disetujui) + '</td><td class="r tab-num" data-l="Menunggu">' + pcN(x.menunggu) + '</td><td class="r tab-num" data-l="Biodata kurang">' + (x.kb ? '<span class="err-t">' + pcN(x.kb) + '</span>' : '0') + '</td><td class="r tab-num" data-l="Berkas kurang">' + pcN(x.bk) + '</td>' +
+      '<td data-l="" class="r">' + (x.atlet ? '<button class="btn-sk btn-ghost btn-sm" data-act="pcLihat" data-g="' + esc(s.rk) + '" data-k="' + esc(x.k) + '" data-n="' + esc(x.nama) + '">' + ic('people') + ' Lihat atlet</button>' : '') + '</td></tr>').join('') +
+    '</tbody><tfoot><tr><td data-l=""><b>Jumlah baris</b></td><td class="r tab-num" data-l="Atlet"><b>' + pcN(j.atlet) + '</b></td><td class="r tab-num" data-l="Putra">' + pcN(j.putra) + '</td><td class="r tab-num" data-l="Putri">' + pcN(j.putri) + '</td><td class="r tab-num" data-l="Entri">' + pcN(j.entri) + '</td><td class="r tab-num" data-l="Disetujui">' + pcN(j.disetujui) + '</td><td class="r tab-num" data-l="Menunggu">' + pcN(j.menunggu) + '</td><td data-l=""></td><td data-l=""></td><td data-l=""></td></tr></tfoot></table></div></div>' +
+    (pages > 1 ? '<div class="pc-pager"><button class="btn-sk btn-ghost btn-sm" data-act="pcRpg" data-p="' + Math.max(1, s.rhal - 1) + '"' + (s.rhal <= 1 ? ' disabled' : '') + '>' + ic('chevron-left') + ' Sebelumnya</button><span class="tab-num">Halaman ' + s.rhal + ' dari ' + pages + '</span><button class="btn-sk btn-ghost btn-sm" data-act="pcRpg" data-p="' + Math.min(pages, s.rhal + 1) + '"' + (s.rhal >= pages ? ' disabled' : '') + '>Berikutnya ' + ic('chevron-right') + '</button></div>' : '') +
+    (d.catatan ? '<div class="muted" style="font-size:12px;margin-top:8px">' + esc(d.catatan) + '</div>' : '');
+}
+ACT.pcRpg = el => { S.pc.rhal = +el.dataset.p || 1; pcRekapList(); };
+ACT.pcLihat = el => {
+  const s = S.pc, g = el.dataset.g, k = el.dataset.k, n = el.dataset.n;
+  s.status = 'daftar'; s.kond = ''; s.q = ''; s.jk = ''; s.nomorId = ''; s.caborId = ''; s.sp = null; s.hal = 1;
+  const sp = { sekolah: ['sekolah', 'Sekolah: '], dojo: ['dojo', 'Dojo: '], akun: ['akunId', 'Kontingen: '], wilayah: ['wilayah', 'Wilayah: '], tingkat: ['tingkat', 'Tingkat: '] }[g];
+  if (sp) s.sp = { k: sp[0], v: k, l: sp[1] + n };
+  else if (g === 'jk') { if (k === 'L' || k === 'P') s.jk = k; else s.sp = { k: 'jk', v: '-', l: 'Jenis kelamin: belum diisi' }; }
+  else if (g === 'nomor') s.nomorId = k; else if (g === 'cabor') s.caborId = k;
+  s.tab = 'daftar'; pcRender(); pcMuat();
+};
+
+/* ── Lihat & ubah data peserta ── */
+ACT.pcBuka = async el => {
+  const id = el.dataset.id, done = busy(el, 'Membuka…');
+  try {
+    const r = await api('peserta.detail', { id });
+    if (!r || !r.success) { toast((r && r.message) || 'Gagal membuka data peserta.', 'bad'); return; }
+    S.pc.det = { id, d: r.data, v: Object.assign({}, r.data.peserta), step: 'form', galat: [], rev: null, ack: false };
+    pcModal();
+  } catch (e) { toast(e.message, 'bad'); } finally { done(); }
+};
+function pcInput(f, v) {
+  const id = 'pcf_' + f[0], base = 'id="' + id + '" class="in" data-f="' + f[0] + '"';
+  let h;
+  if (f[2] === 'jk') h = '<select ' + base + '>' + selOpts([['L', 'Putra (L)'], ['P', 'Putri (P)']], v, 'Belum diisi') + '</select>';
+  else if (f[2] === 'tingkat') h = '<select ' + base + '>' + selOpts([['SD', 'SD / sederajat'], ['SMP', 'SMP / sederajat'], ['SMA', 'SMA / sederajat']], v, 'Belum diisi') + '</select>';
+  else if (f[2] === 'date') h = '<input ' + base + ' type="date" value="' + esc(v) + '">';
+  else h = '<input ' + base + ' type="' + (f[2] === 'email' ? 'email' : f[2] === 'tel' ? 'tel' : 'text') + '"' + (f[2] === 'num' ? ' inputmode="numeric"' : f[2] === 'dec' ? ' inputmode="decimal"' : '') + (f[3] ? ' maxlength="' + f[3] + '"' : '') + ' autocomplete="off" value="' + esc(v) + '">';
+  return '<div class="fld"><label for="' + id + '">' + esc(f[1]) + '</label>' + h + '</div>';
+}
+function pcRiwayat(d) {
+  if (!d.daftar.length) return '<div class="muted">Belum pernah mendaftar ke event mana pun.</div>';
+  return d.daftar.map(r => '<div class="pc-hist"><div><b>' + esc(r.event) + '</b> ' + pcPill((PC_ST[r.status] || PC_ST.belum)[0], (PC_ST[r.status] || ['', r.status])[1]) + (r.pengajuan ? ' <span class="muted tab-num" style="font-size:12px">' + esc(r.pengajuan) + '</span>' : '') + '</div>' +
+    '<div class="ju-fl">' + (r.nomor.length ? r.nomor.map(n => '<span class="pill pill-gray" style="height:auto;min-height:20px;padding:2px 8px;white-space:normal">' + esc(n.nama) + (n.tim ? ' • tim ' + esc(n.tim) : '') + '</span>').join('') : '<span class="muted">tanpa nomor</span>') + '</div></div>').join('');
+}
+function pcFormHtml() {
+  const t = S.pc.det, d = t.d, p = d.peserta, v = t.v;
+  return (t.galat.length ? '<div class="box-soft pc-galat" id="pcGalat" role="alert" style="border-left:4px solid var(--red)"><b>' + ic('exclamation-triangle') + ' Periksa isian berikut:</b><ul>' + t.galat.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
+    '<div class="pc-sum"><div><span class="muted">ID</span> <b class="tab-num">' + esc(p.ID) + '</b>' + (d.akun.id ? ' • <span class="muted">Akun</span> <b>' + esc(d.akun.nama) + '</b> <span class="muted">(' + esc(d.akun.tipe) + (d.akun.wilayah ? ' • ' + esc(d.akun.wilayah) : '') + ')</span>' : ' • <span class="muted">tanpa akun</span>') + '</div>' +
+    '<div class="ju-fl">' + (d.terkunci ? pcPill('pill-ok', 'Sudah disahkan (terkunci bagi akun)') : pcPill('pill-gray', 'Belum disahkan')) + (d.kartu ? pcPill('pill-gray', d.kartu + ' ID card aktif') : '') + (d.hasil ? pcPill('pill-gray', d.hasil + ' hasil pertandingan') : '') + (d.sert ? pcPill('pill-gray', d.sert + ' sertifikat') : '') + (d.kb.length ? pcPill('pill-warn', 'Biodata kurang: ' + esc(d.kb.join(', '))) : pcPill('pill-ok', 'Biodata lengkap')) + (d.bk.length ? pcPill('pill-gray', 'Berkas kurang: ' + esc(d.bk.join(', '))) : '') + '</div></div>' +
+    (d.ubah.length ? '<div class="box-soft pc-dmp warn">' + ic('exclamation-triangle') + ' Ada <b>' + d.ubah.length + ' pengajuan perubahan biodata</b> dari akun yang masih menunggu (menu <b>Perubahan Biodata</b>). Periksa dulu agar perubahan tidak saling menimpa.</div>' : '') +
+    (d.ganda.length ? '<div class="box-soft pc-dmp warn">' + ic('files') + ' <b>Kemungkinan data ganda</b> — nama &amp; tanggal lahir sama dengan: ' + d.ganda.map(g => '<button class="link" data-act="pcBuka" data-id="' + esc(g.id) + '">' + esc(g.nama) + ' (' + esc(g.id) + ')</button>' + (g.sek ? ' <span class="muted">' + esc(g.sek) + '</span>' : '')).join(', ') + '</div>' : '') +
+    '<h4 class="pc-h">Riwayat pendaftaran</h4>' + pcRiwayat(d) +
+    PC_FORM.map(g => '<h4 class="pc-h">' + esc(g[0]) + '</h4><div class="grid g2 pc-grid">' + g[1].map(f => pcInput(f, v[f[0]] == null ? '' : v[f[0]])).join('') + '</div>').join('') +
+    '<div class="sk-hint">Foto &amp; dokumen berkas diunggah oleh akun pendaftar (atau lewat Verifikasi Berkas) dan tidak diubah dari sini. Perubahan dicatat di Log aktivitas atas nama Anda; isian pribadi (NIK, NISN, HP, tanggal lahir) hanya dicatat <i>nama isiannya</i>, bukan nilainya.</div>';
+}
+function pcReviewHtml() {
+  const t = S.pc.det, r = t.rev, warn = r.dampak.some(x => x.t === 'warn');
+  return '<p style="margin-top:0">Periksa perubahan untuk <b>' + esc(t.d.peserta.Nama) + '</b> sebelum disimpan.</p>' +
+    '<div class="tbl-scroll"><table class="t rt pc-diff"><thead><tr><th>Isian</th><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>' + r.diff.map(x => '<tr><td data-l="Isian"><b>' + esc(x.l) + '</b></td><td data-l="Sebelum">' + (x.a ? '<span class="pc-old">' + esc(x.a) + '</span>' : '<span class="muted">(kosong)</span>') + '</td><td data-l="Sesudah">' + (x.b ? '<b>' + esc(x.b) + '</b>' : '<span class="muted">(dikosongkan)</span>') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<h4 class="pc-h">Dampak perubahan</h4>' + (r.dampak.length ? r.dampak.map(x => '<div class="box-soft pc-dmp ' + (x.t === 'warn' ? 'warn' : 'info') + '">' + ic(x.t === 'warn' ? 'exclamation-triangle' : 'info-circle') + ' ' + esc(x.x) + '</div>').join('') : '<div class="box-soft pc-dmp info">' + ic('check2-circle') + ' Tidak ada dampak ke nomor, tim, ID card, maupun medali.</div>') +
+    (warn ? '<label class="chk" style="margin-top:12px"><input type="checkbox" data-ch="pcAck"' + (t.ack ? ' checked' : '') + '><span>Saya sudah membaca peringatan di atas dan tetap ingin menyimpan perubahan ini.</span></label>' : '');
+}
+function pcModal() {
+  const t = S.pc.det; if (!t) return; const p = t.d.peserta, judul = 'Cek & ubah data — ' + (p.Nama || p.ID);
+  if (t.step === 'review') {
+    const warn = t.rev.dampak.some(x => x.t === 'warn');
+    modal(judul, pcReviewHtml(), { lg: true, noFocus: true, foot: '<button class="btn-sk btn-ghost" data-act="pcKembali">' + ic('arrow-left') + ' Kembali ubah</button><button class="btn-sk btn-green" id="pcSimpan" data-act="pcSimpan"' + (warn && !t.ack ? ' disabled' : '') + '>' + ic('cloud-arrow-up') + ' Simpan perubahan</button>' });
+  } else modal(judul, pcFormHtml(), { lg: true, foot: '<button class="btn-sk btn-ghost" data-act="mclose">Tutup</button><button class="btn-sk btn-navy" data-act="pcPeriksa">' + ic('shield-check') + ' Periksa perubahan</button>' });
+}
+function pcAmbil() { const t = S.pc.det; if (!t) return; $$('#modalRoot [data-f]').forEach(el => { t.v[el.dataset.f] = String(el.value == null ? '' : el.value).trim(); }); }
+ACT.pcKembali = () => { const t = S.pc.det; if (!t) return; t.step = 'form'; t.rev = null; t.ack = false; pcModal(); };
+INP.pcAck = el => { const t = S.pc.det; if (!t) return; t.ack = el.checked; const b = $('#pcSimpan'); if (b) b.disabled = !el.checked; };
+ACT.pcPeriksa = async el => {
+  const t = S.pc.det; if (!t) return; pcAmbil(); const done = busy(el, 'Memeriksa…');
+  try {
+    const r = await api('peserta.periksa', { id: t.id, data: t.v });
+    if (r && r.success) { t.rev = r.data; t.step = 'review'; t.galat = []; t.ack = false; pcModal(); }
+    else { t.galat = r && r.errors && r.errors.length ? r.errors : [(r && r.message) || 'Gagal memeriksa perubahan.']; pcModal(); const g = $('#pcGalat'); if (g) g.scrollIntoView({ block: 'nearest' }); }
+  } catch (e) { toast(e.message, 'bad'); } finally { done(); }
+};
+function pcTerapkan(r) {
+  if (!r || !r.rec) return;
+  if (S.a) {
+    const i = (S.a.Peserta || []).findIndex(p => p.ID === r.id); if (i >= 0) Object.assign(S.a.Peserta[i], r.rec);
+    [['Sekolah', r.rec.SekolahID, r.rec.SekolahNama, r.rec.Wilayah], ['Dojo', r.rec.DojoID, r.rec.DojoNama, '']].forEach(x => { if (x[1] && S.a[x[0]] && !S.a[x[0]].some(y => y.ID === x[1])) S.a[x[0]].push(x[0] === 'Dojo' ? { ID: x[1], Nama: x[2], Kota: x[3], Pelatih: '' } : { ID: x[1], Nama: x[2], Kota: x[3], Jenjang: '' }); });
+  }
+  Object.keys(ROUTES).forEach(k => { if (k !== 'a-peserta') S.dirty[k] = true; });
+}
+ACT.pcSimpan = async el => {
+  const t = S.pc.det; if (!t || !t.rev) return; const done = busy(el, 'Menyimpan…');
+  try {
+    const r = await api('peserta.ubah', { id: t.id, data: t.v });
+    if (r && r.success) {
+      if (r.ver) S.ver = r.ver; setSync('ok'); pcTerapkan(r.data); S.pc.det = null; closeModal(); toast(r.message, 'ok');
+      S.pc.rd = null; pcMuat();
+    } else { t.step = 'form'; t.rev = null; t.galat = r && r.errors && r.errors.length ? r.errors : [(r && r.message) || 'Gagal menyimpan.']; pcModal(); }
+  } catch (e) { toast(e.message, 'bad'); } finally { done(); }
+};
+
+/* ── Ekspor Excel & cetak (seluruh hasil filter, bukan hanya halaman yang tampil) ── */
+const pcKode = () => { const e = (S.a.Event || []).find(x => x.ID === S.pc.ev); return e ? String(e.Kode || e.ID).toLowerCase() : 'semua-event'; };
+async function pcSemua() {
+  const out = []; let hal = 1, total = 0;
+  do {
+    const r = await api('peserta.cek', pcParam({ hal, per: 1000 })); if (!r || !r.success) throw new Error((r && r.message) || 'Gagal memuat data.');
+    total = r.data.total; out.push.apply(out, r.data.baris); hal++;
+  } while (out.length < total && hal <= 60);
+  return out;
+}
+const pcFlat = (b, i) => ({ No: i + 1, ID: b.id, Nama: b.nama, JK: pcJk(b.jk) === '—' ? '' : pcJk(b.jk), Umur: b.umur >= 0 ? b.umur : '', Tingkat: b.tingkat, Kelas: b.kelas, Sabuk: b.sabuk, Sekolah: b.sek, Dojo: b.doj, Wilayah: b.wil, Kontingen: b.an, 'Jenis akun': b.at,
+  Status: (PC_ST[b.st] || PC_ST.belum)[1], 'Jumlah entri': b.entri, Nomor: b.n.filter(x => x[3] !== 'ditolak').map(x => x[1] || x[2]).join(', '), 'Biodata kurang': b.kb.join(', '), 'Berkas kurang': b.bk.join(', '), 'Mungkin ganda': b.gd ? 'ya' : '', 'Pengajuan ubah': b.ub || '' });
+function pcRingkasBaris() {
+  const r = S.pc.d.ringkas, e = S.pc.d.event;
+  return [['Event', e ? e.nama : 'Semua event'], ['Atlet terdaftar (disetujui + menunggu)', r.atlet], ['Disetujui', r.disetujui], ['Menunggu', r.menunggu], ['Ditolak', r.ditolak], ['Belum daftar', r.belum], ['Data induk', r.master], ['Putra', r.putra], ['Putri', r.putri], ['Entri nomor', r.entri],
+    ['Kontingen', r.kontingen], ['Sekolah', r.sekolah], ['Dojo', r.dojo], ['Official', r.official], ['Biodata kurang', r.bioKurang], ['Berkas kurang', r.berkasKurang], ['Mungkin ganda', r.ganda], ['Pengajuan perubahan menunggu', r.ubah]].map(x => ({ Keterangan: x[0], Jumlah: x[1] }));
+}
+const pcRekapFlat = () => (S.pc.rd ? S.pc.rd.baris : []).map(x => ({ [(PC_GRUP.find(g => g[0] === S.pc.rk) || [0, 'Nama'])[1]]: (x.kode ? x.kode + ' · ' : '') + x.nama, Keterangan: x.sub, Atlet: x.atlet, Putra: x.putra, Putri: x.putri, Entri: x.entri, Disetujui: x.disetujui, Menunggu: x.menunggu, 'Biodata kurang': x.kb, 'Berkas kurang': x.bk }));
+ACT.pcXls = async el => {
+  const s = S.pc; if (!s.d) return; const done = busy(el, 'Menyiapkan…');
+  try {
+    if (s.tab === 'rekap' && s.rd) await xlsx('rekap-peserta-' + s.rk + '-' + pcKode() + '.xlsx', [['Rekap ' + s.rk, pcRekapFlat()], ['Ringkasan', pcRingkasBaris()]]);
+    else { const l = await pcSemua(); await xlsx('peserta-' + pcKode() + '.xlsx', [['Daftar peserta', l.map(pcFlat)], ['Ringkasan', pcRingkasBaris()]]); }
+    toast('Excel diunduh. NIK, NISN, dan No. HP tidak disertakan — gunakan "Ekspor Biodata" di Laporan bila memang perlu.', 'ok');
+  } catch (e) { toast('Gagal membuat Excel: ' + e.message, 'bad'); } finally { done(); }
+};
+ACT.pcCetak = async el => {
+  const s = S.pc; if (!s.d) return; const done = busy(el, 'Menyiapkan…');
+  try {
+    const e = (S.a.Event || []).find(x => x.ID === s.ev) || { ID: '', Nama: 'Semua event', TglMulai: '', TglSelesai: '', Lokasi: '' }, r = s.d.ringkas;
+    let tabel;
+    if (s.tab === 'rekap' && s.rd) {
+      const g = (PC_GRUP.find(x => x[0] === s.rk) || [0, 'Nama'])[1], j = s.rd.jumlah;
+      tabel = '<h2>Rekap peserta menurut ' + esc(g.toLowerCase()) + '</h2><table><thead><tr><th>' + esc(g) + '</th><th class="r">Atlet</th><th class="r">Putra</th><th class="r">Putri</th><th class="r">Entri</th><th class="r">Disetujui</th><th class="r">Menunggu</th></tr></thead><tbody>' +
+        s.rd.baris.map(x => '<tr><td><b>' + esc((x.kode ? x.kode + ' · ' : '') + x.nama) + '</b></td><td class="r">' + x.atlet + '</td><td class="r">' + x.putra + '</td><td class="r">' + x.putri + '</td><td class="r">' + x.entri + '</td><td class="r">' + x.disetujui + '</td><td class="r">' + x.menunggu + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td><b>Jumlah baris</b></td><td class="r"><b>' + j.atlet + '</b></td><td class="r">' + j.putra + '</td><td class="r">' + j.putri + '</td><td class="r">' + j.entri + '</td><td class="r">' + j.disetujui + '</td><td class="r">' + j.menunggu + '</td></tr></tfoot></table>' + (s.rd.catatan ? '<div class="muted">' + esc(s.rd.catatan) + '</div>' : '');
+    } else {
+      const l = await pcSemua();
+      tabel = '<h2>Daftar peserta (' + l.length + ')</h2><table><thead><tr><th>No</th><th>Nama</th><th>JK</th><th>Sekolah</th><th>Dojo</th><th>Kontingen</th><th>Nomor</th><th>Status</th></tr></thead><tbody>' +
+        l.map((b, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(b.nama) + '</b></td><td>' + esc(pcJk(b.jk)) + '</td><td>' + esc(b.sek) + '</td><td>' + esc(b.doj) + '</td><td>' + esc(b.an) + '</td><td>' + esc(b.n.filter(x => x[3] !== 'ditolak').map(x => x[1] || x[2]).join(', ')) + '</td><td>' + esc((PC_ST[b.st] || PC_ST.belum)[1]) + '</td></tr>').join('') + '</tbody></table>';
+    }
+    const html = phead(e, 'Cek Peserta') + '<div class="muted">Dicetak ' + esc(new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })) + ' • ' + pcN(r.atlet) + ' atlet terdaftar (' + pcN(r.disetujui) + ' disetujui, ' + pcN(r.menunggu) + ' menunggu) • ' + pcN(r.putra) + ' putra, ' + pcN(r.putri) + ' putri • ' + pcN(r.entri) + ' entri nomor • ' + pcN(r.sekolah) + ' sekolah, ' + pcN(r.dojo) + ' dojo</div>' + tabel;
+    printHtml('Cek Peserta', html, 'cek-peserta-' + pcKode() + '.html');
+  } catch (x) { toast('Gagal menyiapkan cetak: ' + x.message, 'bad'); } finally { done(); }
+};
+
+/* ── ganti akun: kosongkan data lama ── */
+const _pcLogout = ACT.logout; ACT.logout = function (el) { S.pc = pcBaru(); return _pcLogout.apply(this, arguments); };
 
 init();
 })();

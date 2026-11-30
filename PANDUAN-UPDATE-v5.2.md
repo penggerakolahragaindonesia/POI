@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.8 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.4.0 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -22,6 +22,8 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 11 | **Impor Hasil Resmi** (v5.3.6) — masukkan hasil & medali resmi dari panitia (mis. SIMPERKEMI) sekaligus: podium, peringkat, nilai, klasemen medali | **Impor Hasil Resmi** — Super Admin & Operator Skor |
 | 12 | **Kelola Sertifikat** (v5.3.7) — **ubah isi** sertifikat (ejaan nama/sekolah, peringkat, nomor lomba, tanggal, nomor, atau ganti berkas), **hapus satu per satu**, **hapus beberapa yang dicentang**, dan **hapus semua** | **E-Sertifikat** (daftar "Sertifikat terbit") — Super Admin & Operator Skor; *Hapus semua* khusus Super Admin |
 | 13 | **Sertifikat Petugas** (v5.3.8) — sertifikat untuk **panitia, wasit, juri, dan tim medis**: terbit sekaligus dari **ID Card** atau dari **daftar nama yang ditempel** (langsung dari Excel), ber-QR, bisa diubah/dihapus dan diunduh sebagai **satu PDF gabungan siap cetak** | **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** — Super Admin & Operator Skor; desain sendiri lewat **Template Sertifikat** (Super Admin) |
+| 14 | **Rekap & Daftar Juara** (v5.3.9) — daftar juara per nomor, **rekap medali** (sekolah, dojo, atlet, cabor), dan **temuan kroscek** (juara tanpa pendaftaran, podium bolong, skor tidak sama dengan podium, klasemen usang, dst.) lengkap dengan tanda **sudah dikroscek**, cetak, dan Excel | **Rekap & Daftar Juara** — Super Admin, Operator Skor & Verifikator Berkas |
+| 15 | **Cek Peserta** (v5.4.0) — **daftar nama peserta**, **total peserta** (disetujui, menunggu, putra/putri, sekolah, dojo, nomor), **rekap** per sekolah/dojo/kontingen/nomor/cabor/wilayah/tingkat, dan **edit data peserta** dengan validasi serta pratinjau dampak (nomor, tim, ID card, sertifikat, medali) sebelum disimpan | **Cek Peserta** — Super Admin, Operator Skor & Verifikator Berkas |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -921,7 +923,7 @@ Urutan pemilihan: template **kejuaraan + jenis** → **kejuaraan + Semua petugas
 1. **Supabase** (hanya bila memakai Supabase): jalankan ulang **`SETUP_SUPABASE.sql`** (folder `update-supabase`) di **SQL Editor → Run**. Aman diulang; menambah 2 kolom di tabel `Sertifikat`.
 2. **Apps Script**: ganti isi **`Kode.gs`**, **`Cabor.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`).
 3. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** (menambah kolom `Peran` dan `KartuID`; data dan rahasia **tidak** ditimpa). Tunggu log `✅ Setup selesai.`
-4. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.3.8"`.
+4. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.3.9"`.
 5. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
 6. Uji: buka **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** → klik **Tempel daftar nama…**, pilih *Wasit*, ketik satu nama → **Terbitkan**. Sertifikatnya muncul di daftar **Sertifikat terbit** dengan lencana **Wasit**; klik **PDF** untuk melihat hasilnya.
 
@@ -936,3 +938,160 @@ Urutan pemilihan: template **kejuaraan + jenis** → **kejuaraan + Semua petugas
 | Tombol Terbitkan pada jendela tempel nonaktif | Daftar kosong, melebihi 500 nama, atau semua nama sudah punya sertifikat jenis itu |
 | Sertifikat petugas memakai desain atlet | Ada template **Semua jenis** → buat template **Semua petugas** (atau per peran) di **Template Sertifikat** |
 | Petugas tidak menerima email | Memang tidak dikirim — unduh PDF (satuan atau gabungan) lalu bagikan/cetak |
+
+---
+
+## T. v5.3.9 — Rekap & Daftar Juara untuk kroscek
+
+### 1. Untuk apa
+Sebelum klasemen medali diumumkan dan sertifikat prestasi dicetak, panitia perlu memastikan **siapa juara tiap nomor** sudah benar. Menu **Rekap & Daftar Juara** mengumpulkan semuanya di satu tempat dan **memeriksa sendiri** hal-hal yang biasanya terlewat. Menu ini **hanya membaca** data; tidak mengubah podium, skor, atau klasemen (kecuali tombol *Hitung ulang klasemen medali* milik Super Admin).
+
+Buka **Rekap & Daftar Juara** (di bawah *Jadwal Partai*) → pilih **event**. Dapat dibuka oleh **Super Admin, Operator Skor, dan Verifikator Berkas**.
+
+### 2. Tiga tab
+| Tab | Isi |
+|-----|-----|
+| **Daftar juara** | Satu baris per nomor: **Juara 1, 2, 3** beserta sekolah, dojo, nilai, status pendaftaran, dan status sertifikat tiap juara; status nomor (*Bersih / Periksa / Perbaiki / Juara belum ditetapkan / Belum ada pendaftar*); dan tombol **Tandai** sudah dikroscek. Dapat dicari (nomor, nama atlet, sekolah) dan disaring per cabor atau status. |
+| **Rekap medali** | Klasemen **sekolah**, **dojo**, **atlet**, dan **per cabor** (emas, perak, perunggu, total, poin). Dihitung dengan cara yang **sama persis** dengan klasemen di situs publik. |
+| **Temuan kroscek** | Daftar semua hal yang perlu dicek, berurut dari yang terpenting. Tombol **Lihat nomor** membuka nomor terkait lengkap dengan rinciannya. |
+
+Di bagian atas ada ringkasan: nomor yang sudah ada juara, medali yang dibagikan, jumlah temuan, dan jumlah nomor yang sudah dikroscek. Tombol **Cetak** (dengan kolom tanda tangan *Dikroscek oleh / Disahkan oleh*) dan **Unduh Excel** (6 lembar: daftar juara, rekap sekolah, dojo, atlet, cabor, temuan) tersedia di kanan atas.
+
+### 3. Yang diperiksa otomatis
+| Tingkat | Temuan | Artinya |
+|---------|--------|---------|
+| **Perbaiki** | Juara tanpa pendaftaran | Atlet tercatat juara di nomor yang tidak ia daftar (salah pilih atlet?) |
+| | Juara dengan pendaftaran ditolak | Pendaftarannya ditolak tetapi ia tercatat juara |
+| | Jenis kelamin tidak sesuai nomor | Atlet putra di nomor putri atau sebaliknya |
+| | Podium bolong | Juara 3 terisi padahal Juara 2 kosong, dst. |
+| | Atlet di dua peringkat · Peringkat di luar 1–3 · Atlet tidak ada di data · Hasil tanpa nomor yang cocok | Salah input atau data yang sudah terhapus |
+| | Klasemen medali tidak sinkron | Klasemen di situs berbeda dengan podium (lihat bagian 5) |
+| **Periksa** | Juara belum ditetapkan | Sudah ada pendaftar atau skor, podium belum diisi |
+| | Podium belum lengkap | Peserta cukup banyak, tetapi juara yang tercatat lebih sedikit |
+| | Lebih dari satu juara di satu peringkat | Wajar bila seri atau dua perunggu; pastikan bukan salah input |
+| | Pendaftaran juara belum disetujui · Data atlet belum lengkap (NISN, tgl lahir, sekolah, jenis kelamin) | Selesaikan sebelum sertifikat dicetak |
+| | Podium berbeda dengan peringkat skor · Peringkat sertifikat tidak sama · Sertifikat prestasi tanpa podium | Dua sumber saling bertentangan; tentukan mana yang benar |
+| **Info** | Sertifikat prestasi belum terbit | Pengingat saja |
+
+Daftar lengkap beserta saran perbaikan ada di tab **Temuan kroscek** → **Arti setiap temuan**. Nomor beregu/berpasangan dihitung **satu entri per tim**, sehingga dua anggota satu tim tidak dianggap dua juara.
+
+### 4. Menandai "sudah dikroscek"
+- Klik **Tandai** pada baris nomor (atau centang beberapa nomor → **Tandai sudah dikroscek**). Isi **catatan** bila perlu (mis. *cocok dengan berita acara*). Nama penanda dan waktunya tercatat.
+- Bila nomor masih punya temuan **Perbaiki**, sistem mengingatkan, tetapi tanda tetap boleh diberikan.
+- **Tanda dicabut otomatis bila podium berubah.** Jika sesudah ditandai podium nomor itu diganti, statusnya menjadi **Podium berubah** dan masuk ke ringkasan, sehingga tidak ada nomor yang lolos tanpa dicek ulang. Klik **Tandai ulang** setelah memeriksa podium yang baru.
+- **Batalkan** menghapus tanda. Tanda tersimpan di server per event, sehingga terlihat oleh semua admin yang berwenang, dan tercatat di **Log Aktivitas** (*JuaraCek*).
+
+### 5. Klasemen belum sinkron
+Klasemen medali di situs disimpan terpisah dari podium dan diperbarui setiap podium disimpan lewat Skor Lapangan atau Impor Hasil Resmi. Bila data diubah dengan cara lain (mis. langsung di Google Sheets) klasemen bisa tertinggal. Tab **Rekap medali** akan menampilkan peringatan merah *"Klasemen di situs belum sinkron dengan podium"*. **Super Admin** menekan **Hitung ulang klasemen medali** untuk memperbaikinya; Operator Skor dan Verifikator diminta menghubungi Super Admin.
+
+### 6. Hal yang perlu diketahui
+- **Tidak ada kolom, sheet, atau tabel baru** dan tidak ada langkah SQL. Tanda kroscek disimpan di pengaturan event (`juara_cek_<ID event>`), tidak dikirim ke browser pengunjung.
+- Rekap dihitung di server setiap kali halaman dibuka atau **Segarkan** ditekan. Event dengan ratusan nomor tetap cepat, tetapi hasilnya adalah foto keadaan saat itu; tekan **Segarkan** setelah ada perubahan skor.
+- Temuan **Periksa/Perbaiki** hanyalah petunjuk, bukan kesalahan pasti. Contoh: nomor yang sengaja memiliki dua juara 1 (seri), atau atlet yang didaftarkan lewat jalur lain, akan muncul sebagai temuan dan cukup ditandai **sudah dikroscek** setelah diperiksa.
+- Hasil impor resmi (SIMPERKEMI) yang menulis **"PERINGKAT 3" tanpa medali** akan muncul sebagai *Podium berbeda dengan peringkat skor* — memang demikian karena peringkat 3 tersebut tidak masuk klasemen medali.
+- Kriteria penilaian resmi PERKEMI **tidak** diperiksa menu ini; ia hanya mencocokkan data yang sudah ada di sistem.
+
+### 7. Cara update dari 5.3.8
+1. **Supabase**: tidak perlu menjalankan SQL (tidak ada kolom baru).
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`; `Cabor.gs` tidak berubah tetapi disertakan agar set berkas konsisten).
+3. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.3.9"`. (Tidak perlu menjalankan `setupAppEnvironment`.)
+4. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+5. Uji: buka **Rekap & Daftar Juara** → pilih event → tab **Daftar juara** menampilkan nomor yang sudah ada juaranya; tab **Temuan kroscek** menampilkan hal yang perlu dicek.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Menu "Rekap & Daftar Juara" tidak ada | Frontend belum diperbarui → langkah 4, lalu Ctrl+Shift+R. Admin Keuangan memang tidak melihat menu ini |
+| "Aksi tidak dikenal: juara.rekap" | Backend belum diperbarui → ganti 3 berkas lalu **Versi baru** (langkah 2–3) |
+| Daftar kosong padahal pertandingan sudah selesai | Filter bawaan *Sudah ada juara* menyembunyikan nomor tanpa podium; ubah **Tampilkan** menjadi *Semua nomor*. Podium belum diisi → isi di Skor Lapangan atau Impor Hasil Resmi |
+| Temuan "Juara tanpa pendaftaran" muncul untuk hasil impor | Atlet hasil impor dibuat tanpa pendaftaran di nomor itu. Bila memang benar, tandai sudah dikroscek; bila tidak, perbaiki podium |
+| "Klasemen di situs belum sinkron dengan podium" | Super Admin menekan **Hitung ulang klasemen medali** di tab Rekap medali |
+| Tanda berubah menjadi "Podium berubah" | Podium diubah setelah ditandai — periksa podium baru lalu **Tandai ulang** |
+
+---
+
+## U. v5.4.0 — Cek Peserta: nama, total peserta, dan edit data peserta
+
+### 1. Untuk apa
+Menu **Cek Peserta** menjawab tiga pertanyaan panitia: **siapa saja pesertanya** (daftar nama), **berapa totalnya** (per status, putra/putri, sekolah, dojo, nomor), dan **bagaimana memperbaiki data yang salah ketik** (nama, NIK, NISN, tanggal lahir, sekolah, dojo, dan seterusnya) tanpa harus membuka Google Sheets.
+
+Buka **Cek Peserta** (di bawah *Data Master*) → pilih **event** (atau *Semua event*). Dapat dibuka oleh **Super Admin, Operator Skor, dan Verifikator Berkas**. Admin Keuangan tidak melihat menu ini karena tidak membutuhkan biodata.
+
+### 2. Ringkasan angka (lima kartu di bagian atas)
+| Kartu | Isi |
+|-------|-----|
+| **Atlet terdaftar** | Total atlet yang mendaftar di event itu (**disetujui + menunggu**, ditolak ditampilkan terpisah), jumlah **belum daftar** dari seluruh data induk, dan **kuota event** beserta sisanya (merah bila melebihi) |
+| **Putra / Putri** | Jumlah atlet putra dan putri; bila ada yang jenis kelaminnya belum diisi, jumlahnya ditampilkan merah |
+| **Entri nomor** | Jumlah pendaftaran nomor (satu atlet bisa mengikuti beberapa nomor) beserta rata-rata nomor per atlet |
+| **Kontingen** | Jumlah kontingen, sekolah, dojo, dan official yang terlibat |
+| **Kelengkapan data** | Berapa atlet yang **biodata dan berkasnya lengkap**. Di bawahnya ada tautan **biodata kurang**, **berkas kurang**, **mungkin ganda**, dan **pengajuan ubah** — klik salah satunya untuk langsung menyaring daftar |
+
+### 3. Dua tab
+**Daftar peserta** — satu baris per atlet: nama dan ID, jenis kelamin dan umur (plus tingkat, kelas, sabuk), sekolah dan dojo, kontingen, nomor yang diikuti, status pendaftaran, dan lencana kondisi data (*Biodata kurang*, *Berkas kurang*, *Mungkin ganda*, *Pengajuan ubah*). Tombol **Lihat / ubah** di ujung kanan membuka data atlet. Yang dapat dilakukan:
+- **Cari** berdasarkan nama, ID, NIK, NISN, No. KTA, sekolah, dojo, wilayah, atau nama kontingen (ketik beberapa kata; semuanya harus cocok).
+- **Saring** berdasarkan status (*Terdaftar, Disetujui, Menunggu, Ditolak, Belum mendaftar, Semua data induk*), jenis kelamin, **kondisi data**, nomor, dan cabor; **urutkan** menurut nama, sekolah, status, atau yang terbaru ditambahkan.
+- Pilih **25 / 50 / 100 / 200 per halaman**. Penyaringan dan pembagian halaman dikerjakan di server, sehingga tetap ringan untuk puluhan ribu atlet.
+- Daftar **tidak menampilkan NIK dan nomor HP**; keduanya hanya terlihat saat Anda membuka data seorang peserta (NIK dan NISN tetap bisa dipakai untuk mencari).
+
+**Rekap** — jumlah peserta yang **dikelompokkan** menurut **Sekolah, Dojo, Kontingen, Nomor, Cabor, Wilayah, Tingkat**, atau **Jenis kelamin** (putra, putri, entri, disetujui, menunggu, biodata kurang, berkas kurang, dan baris jumlah di bawah). Tombol **Lihat atlet** pada tiap baris langsung membuka daftar atlet untuk baris itu; chip penyaring di atas daftar dapat dilepas dengan satu klik.
+
+Tombol **Cetak** menghasilkan lembar berisi ringkasan angka dan tabel dari tab yang sedang dibuka. **Unduh Excel** menghasilkan lembar **Daftar peserta** (semua atlet sesuai saringan, bukan hanya satu halaman) atau **Rekap** menurut pengelompokan yang dipilih, ditambah lembar **Ringkasan**. Excel dan cetakan **tidak memuat NIK dan nomor HP**.
+
+### 4. Mengubah data peserta
+1. Klik **Lihat / ubah** pada baris atlet → jendela **Cek & ubah data**. Bagian atas menunjukkan **ID**, akun pendaftar, status *sudah disahkan / belum*, jumlah **ID card, hasil pertandingan, dan sertifikat** milik atlet, serta **riwayat pendaftaran** per event beserta nomornya.
+2. Ubah isian yang salah. Yang dapat diubah: **Identitas** (nama, NIK, NISN, No. KTA/ID anggota federasi, tempat & tanggal lahir, jenis kelamin), **Sekolah & klub** (tingkat, kelas, nama sekolah, wilayah, dojo, tingkatan/sabuk, berat badan), dan **Kontak** (No. HP atlet, nama & HP orang tua/wali, email).
+3. Klik **Periksa perubahan**. Sistem **belum menyimpan apa pun**; ia menampilkan tabel *Sebelum → Sesudah* dan **dampak perubahan**.
+4. Bila ada peringatan (kotak kuning), centang **"Saya sudah membaca peringatan…"** lalu klik **Simpan perubahan**. Bila tidak ada dampak, tombol simpan langsung aktif. Klik **Kembali ubah** untuk memperbaiki lagi.
+
+**Aturan isian** (hanya isian yang Anda ubah yang diperiksa, sehingga atlet lama dengan data yang belum lengkap tetap bisa diperbaiki sebagian):
+| Isian | Aturan |
+|-------|--------|
+| NIK | 16 digit angka, **tidak boleh sama** dengan atlet lain |
+| NISN | 10 digit angka, **tidak boleh sama** dengan atlet lain |
+| No. KTA / ID anggota | Tidak boleh sama dengan atlet lain (huruf besar/kecil dianggap sama) |
+| No. HP | Nomor Indonesia yang valid; ditulis `0812…`, `+62812…`, atau `62812…` dirapikan menjadi `0812…`. Teks yang bukan nomor ditolak |
+| Tanggal lahir | Tanggal yang valid dan bukan di masa depan; umur di luar 4–20 tahun memunculkan **peringatan** (bukan larangan) |
+| Jenis kelamin | Putra (L) atau Putri (P) |
+| Tingkat & kelas | SD / SMP / SMA; kelas 1–12 dan **harus sesuai tingkatnya** (SD 1–6, SMP 7–9, SMA 10–12) |
+| Tingkatan/sabuk | Format seperti *Kyu 5* atau *Dan 1*; dirapikan otomatis |
+| Berat badan | 0–200 kg |
+| Email | Format email yang benar |
+| Nama sekolah / dojo | Bila **sudah ada** di Data Master, nama ditulis sesuai master (huruf besar/kecil dirapikan, tidak dobel). Bila **belum ada**, dibuat otomatis sebagai sekolah/dojo baru |
+
+### 5. Dampak yang dihitung sebelum menyimpan
+| Perubahan | Yang diperiksa dan dilaporkan |
+|-----------|-------------------------------|
+| Jenis kelamin, tanggal lahir, tingkat, kelas, berat, sabuk | Apakah atlet **masih memenuhi syarat** setiap nomor yang diikutinya (peringatan kuning bila tidak lagi memenuhi) |
+| Sekolah atau kelas | Nomor **beregu/berpasangan**: apakah **aturan tim** masih terpenuhi (semua anggota **satu sekolah** dan **satu kelompok umur**, kecuali nomor *mix*); nomor tim akun mandiri yang labelnya masih memuat nama sekolah lama |
+| Nama, sekolah, atau dojo | **ID card aktif** atlet diperbarui otomatis (nomor kartu tetap) |
+| Nama dan data atlet lain | **Sertifikat digital** ikut menampilkan data baru saat dibuka/diunduh. **Sertifikat yang sudah dicetak tidak berubah** — terbitkan ulang bila perlu |
+| Sekolah atau dojo (atlet sudah punya hasil podium) | **Klasemen medali dihitung ulang** — medali berpindah ke sekolah/dojo yang baru |
+| Umum | Pengajuan perubahan biodata dari akun yang **masih menunggu** (lihat menu **Perubahan Biodata**) — periksa dulu agar tidak saling menimpa; atlet yang **sudah disahkan**; dan **nama + tanggal lahir yang sama** dengan atlet lain (kemungkinan data ganda) |
+
+### 6. Hal yang perlu diketahui
+- **Tidak ada kolom, sheet, atau tabel baru** dan **tidak ada langkah SQL**. Perubahan menulis ke sheet **Peserta** yang sudah ada.
+- Semua perubahan **dicatat di Log Aktivitas atas nama Anda** (siapa, kapan, atlet siapa, isian apa saja). Untuk isian pribadi — **NIK, NISN, nomor HP, tanggal lahir** — yang dicatat hanya **nama isiannya**, bukan nilainya.
+- Foto dan dokumen berkas **tidak diubah dari sini**; berkas diunggah oleh akun pendaftar atau lewat **Verifikasi Berkas**.
+- Menu ini **tidak menghapus peserta**. Untuk data ganda: perbaiki salah satunya, atau hapus lewat **Data Master** (hanya Super Admin).
+- Operator Skor dan Verifikator Berkas **dapat mengubah** data, karena itu bagian tugas mereka. Bila ingin pembatasan lebih ketat, jangan beri akun panitia peran tersebut.
+- Hasil hitungan adalah **foto keadaan saat dibuka**; tekan **Segarkan** setelah ada pendaftaran atau perubahan baru dari akun lain.
+- Kriteria kelayakan resmi PERKEMI **tidak** ditambahkan oleh menu ini; peringatan "tidak memenuhi syarat" hanya memakai **syarat nomor yang Anda atur sendiri** di *Event, Cabor & Nomor*.
+
+### 7. Cara update dari 5.3.9
+1. **Supabase**: tidak perlu menjalankan SQL (tidak ada kolom baru).
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`; `Cabor.gs` tidak berubah tetapi disertakan agar set berkas konsisten).
+3. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.4.0"`. (Tidak perlu menjalankan `setupAppEnvironment`.)
+4. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+5. Uji: buka **Cek Peserta** → pilih event → kartu ringkasan dan daftar nama tampil. Buka satu atlet → ubah **Berat badan** → **Periksa perubahan** → **Simpan perubahan**; perubahan itu muncul di **Log Aktivitas** (*peserta.ubah*).
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Menu "Cek Peserta" tidak ada | Frontend belum diperbarui → langkah 4, lalu Ctrl+Shift+R. Admin Keuangan memang tidak melihat menu ini |
+| "Aksi tidak dikenal: peserta.cek" | Backend belum diperbarui → ganti 3 berkas lalu **Versi baru** (langkah 2–3) |
+| Spanduk "Backend Apps Script masih v5.3.9" | Berkas `.gs` sudah diganti tetapi **Versi baru** belum diterapkan → langkah 3 |
+| Daftar kosong padahal ada atlet | Filter bawaan *Terdaftar* menyembunyikan atlet yang belum mendaftar; ubah **Status** menjadi *Semua data induk*. Periksa juga pilihan **Event** |
+| "NIK sudah dipakai atlet lain" / "NISN sudah dipakai…" | Ada atlet lain dengan nomor yang sama — mungkin data ganda. Buka atlet yang disebut, bandingkan, lalu perbaiki salah satunya |
+| "Kelas … tidak sesuai tingkat …" | Kelas harus cocok dengan tingkat (SD 1–6, SMP 7–9, SMA 10–12); ubah tingkat atau kelasnya |
+| Tombol **Simpan perubahan** nonaktif | Ada peringatan dampak → centang kotak *"Saya sudah membaca peringatan…"* |
+| Peringatan "Tidak memenuhi syarat nomor …" | Perubahan membuat atlet di luar syarat nomor itu. Simpan bila data baru memang benar, lalu putuskan apakah pendaftarannya di nomor tersebut tetap diterima |
+| Medali masih di sekolah lama | Atlet itu belum punya hasil podium, jadi tidak ada medali yang berpindah. Bila punya podium, klasemen dihitung ulang otomatis saat disimpan — muat ulang halaman klasemen (Ctrl+Shift+R) |
+| Sertifikat cetak lama masih memuat nama lama | Yang tercetak tidak berubah otomatis → terbitkan ulang di **E-Sertifikat** |

@@ -1045,3 +1045,562 @@ function apiCertIssueStaff_(ctx, d) {
     : 'Tidak ada sertifikat baru: semua ' + lewati.length + ' nama sudah punya sertifikat.';
   return ok_({ rows: baru, baru: baru.length, dilewati: lewati.length, namaDilewati: lewati.slice(0, 8), kosong: kosong }, pesan);
 }
+
+// ════════════════════════════════════════════════════════
+// v5.3.9 — REKAP & DAFTAR JUARA (kroscek hasil pertandingan)
+//   juara.rekap  → daftar juara per nomor + rekap medali + temuan kroscek (hanya baca, tidak mengubah data)
+//   juara.tandai → menandai nomor "sudah dikroscek" (tersimpan di pengaturan juara_cek_<EventID>)
+// Angka medali memakai hitungMedali_() yang sama dengan klasemen publik, jadi tidak mungkin berbeda dari yang tampil di situs;
+// bila tabel Medali yang tersimpan tertinggal dari podium, hal itu dilaporkan sebagai temuan MEDALI_BEDA.
+// ════════════════════════════════════════════════════════
+const JUARA_TANDA_MAKS = 500;
+const JUARA_TINGKAT = {
+  YATIM_ATLET: 'err', YATIM_NOMOR: 'err', PERINGKAT_ANEH: 'err', GANDA_PERINGKAT: 'err', PODIUM_BOLONG: 'err',
+  BELUM_TERDAFTAR: 'err', BERKAS_DITOLAK: 'err', JK_BEDA: 'err', MEDALI_BEDA: 'err',
+  BELUM_JUARA: 'warn', PODIUM_KURANG: 'warn', JUARA_KEMBAR: 'warn', BERKAS_MENUNGGU: 'warn', DATA_KURANG: 'warn', SKOR_BEDA: 'warn', SERTIF_BEDA: 'warn', SERTIF_YATIM: 'warn',
+  SERTIF_BELUM: 'info'
+};
+function juaraJ_(s) { try { const v = JSON.parse(s || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }
+function juaraUniq_(a) { const s = {}; return a.filter(function (x) { if (!x || s[x]) return false; s[x] = 1; return true; }); }
+/** Sidik jari podium satu nomor (peringkat + atlet; TimID acak sengaja tidak ikut). Berubah bila podium diganti setelah ditandai. */
+function juaraSig_(rows) {
+  if (!rows.length) return '0';
+  const s = rows.map(function (h) { return String(Number(h.Peringkat) || 0) + '|' + h.PesertaID; }).sort().join(';');
+  let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
+  return x.toString(16);
+}
+function juaraCekOut_(c, sig) { return c ? { oleh: String(c[0] || ''), waktu: String(c[1] || ''), catatan: String(c[3] || ''), berubah: String(c[2]) !== sig } : null; }
+
+function apiJuaraRekap_(ctx, d) {
+  const evId = String(d.eventId || ''), ev = byId_(readSheet_('Event'))[evId];
+  if (!ev) return fail_('Event tidak ditemukan.');
+  const semuaKat = readSheet_('Kategori'), katAll = byId_(semuaKat);
+  const kats = semuaKat.filter(function (k) { return k.EventID === evId; })
+    .sort(function (a, b) { return (Number(a.Urut) || 9999) - (Number(b.Urut) || 9999) || String(a.Kode).localeCompare(String(b.Kode)); });
+  const cab = byId_(readSheet_('Cabor')), pes = byId_(readSheet_('Peserta')), skl = byId_(readSheet_('Sekolah')), doj = byId_(readSheet_('Dojo'));
+  const hasil = readSheet_('Hasil').filter(function (h) { return h.EventID === evId || (katAll[h.KategoriID] || {}).EventID === evId; });
+  const regs = readSheet_('Pendaftaran').filter(function (r) { return r.EventID === evId; });
+  const skorBy = {}; readSheet_('Skor').forEach(function (s) { if (s.EventID === evId) (skorBy[s.KategoriID] = skorBy[s.KategoriID] || []).push(s); });
+  const sertBy = {}; readSheet_('Sertifikat').forEach(function (s) { if (s.EventID === evId && s.Jenis === 'prestasi' && s.PesertaID) (sertBy[s.PesertaID + '|' + s.KategoriID] = sertBy[s.PesertaID + '|' + s.KategoriID] || []).push(s); });
+
+  // pendaftaran per nomor: status terbaik tiap atlet + jumlah peserta/tim
+  const ST = { disetujui: 3, menunggu: 2, ditolak: 1 }, regKat = {}, entriKat = {};
+  regs.forEach(function (r) {
+    const tim = juaraJ_(r.Tim);
+    String(r.KategoriIDs).split(',').forEach(function (kid) {
+      kid = kid.trim(); if (!kid) return;
+      const m = regKat[kid] || (regKat[kid] = {});
+      if (!m[r.PesertaID] || (ST[r.Status] || 0) > (ST[m[r.PesertaID]] || 0)) m[r.PesertaID] = r.Status;
+      if (r.Status !== 'ditolak') (entriKat[kid] = entriKat[kid] || {})[tim[kid] || r.PesertaID] = 1;
+    });
+  });
+  function info(pid) {
+    const p = pes[pid];
+    if (!p) return { id: pid, nama: '(atlet tidak ditemukan)', jk: '', sekolah: '', dojo: '', hilang: true };
+    return { id: p.ID, nama: p.Nama, jk: p.JK, sekolah: p.SekolahNama || (skl[p.SekolahID] || {}).Nama || '', dojo: p.DojoNama || (doj[p.DojoID] || {}).Nama || '' };
+  }
+  const temuan = [];
+  function T(kode, kat, rincian, atlet) { temuan.push({ kode: kode, tingkat: JUARA_TINGKAT[kode], katId: kat ? kat.ID : '', nomor: kat ? namaNomor_(kat) : '', rincian: rincian, atlet: atlet || [] }); }
+  function daftar(a, maks) { a = juaraUniq_(a); return a.slice(0, maks || 6).join(', ') + (a.length > (maks || 6) ? ' (+' + (a.length - (maks || 6)) + ' lainnya)' : ''); }
+
+  const hasilKat = {}; hasil.forEach(function (h) { (hasilKat[h.KategoriID] = hasilKat[h.KategoriID] || []).push(h); });
+  Object.keys(hasilKat).forEach(function (kid) {
+    const k = katAll[kid];
+    if (!k) T('YATIM_NOMOR', null, hasilKat[kid].length + ' baris hasil mengacu nomor yang sudah tidak ada (' + kid + ').');
+    else if (k.EventID !== evId) T('YATIM_NOMOR', null, hasilKat[kid].length + ' baris hasil event ini mengacu nomor milik event lain (' + namaNomor_(k) + ').');
+    else { const salah = hasilKat[kid].filter(function (h) { return h.EventID !== evId; }).length; if (salah) T('YATIM_NOMOR', k, salah + ' baris hasil nomor ini tercatat dengan EventID event lain, sehingga tidak masuk klasemen event ini.'); }
+  });
+
+  const nomorOut = [], caborMap = {}, podiumKat = {};
+  const cekMap = jsonSet_('juara_cek_' + evId, {});
+  kats.forEach(function (k) {
+    const rows = hasilKat[k.ID] || [], regm = regKat[k.ID] || {}, entriN = Object.keys(entriKat[k.ID] || {}).length;
+    const pesertaN = Object.keys(regm).filter(function (p) { return regm[p] !== 'ditolak'; }).length;
+    const entMap = {}; let aneh = 0;
+    rows.forEach(function (h) {
+      const pr = Number(h.Peringkat);
+      if (!(pr >= 1 && pr <= 3)) { aneh++; return; }
+      const key = pr + '|' + (h.TimID || h.PesertaID), e = entMap[key] || (entMap[key] = { rank: pr, tim: !!h.TimID, pesertaIds: [], nilai: '' });
+      if (e.pesertaIds.indexOf(h.PesertaID) < 0) e.pesertaIds.push(h.PesertaID);
+      if (!e.nilai && h.Nilai) e.nilai = String(h.Nilai);
+    });
+    const entries = Object.keys(entMap).map(function (x) { return entMap[x]; });
+    entries.forEach(function (e) {
+      e.anggota = e.pesertaIds.map(info);
+      e.nama = e.anggota.map(function (a) { return a.nama; }).join(' / ');
+      e.sekolah = juaraUniq_(e.anggota.map(function (a) { return a.sekolah; })).join(' / ');
+      e.dojo = juaraUniq_(e.anggota.map(function (a) { return a.dojo; })).join(' / ');
+    });
+    entries.sort(function (a, b) { return a.rank - b.rank || String(a.nama).localeCompare(String(b.nama)); });
+    const nm = function (pid) { return info(pid).nama; }, mulai = temuan.length;
+
+    if (aneh) T('PERINGKAT_ANEH', k, aneh + ' baris hasil punya peringkat di luar 1–3 dan tidak dihitung sebagai medali.');
+    const hilang = [], jum = {};
+    entries.forEach(function (e) { e.pesertaIds.forEach(function (pid) { if (!pes[pid]) hilang.push(pid); jum[pid] = (jum[pid] || 0) + 1; }); });
+    if (hilang.length) T('YATIM_ATLET', k, 'ID atlet tidak ditemukan di data atlet: ' + daftar(hilang, 4) + '.');
+    const ganda = Object.keys(jum).filter(function (p) { return jum[p] > 1; }).map(nm);
+    if (ganda.length) T('GANDA_PERINGKAT', k, daftar(ganda) + ' tercatat di lebih dari satu peringkat pada nomor ini.', ganda);
+
+    const n = [0, 0, 0, 0]; entries.forEach(function (e) { n[e.rank]++; });
+    const bolong = [];
+    if (n[2] && !n[1]) bolong.push('Juara 2 terisi tetapi Juara 1 kosong');
+    if (n[3] && !n[2]) bolong.push('Juara 3 terisi tetapi Juara 2 kosong');
+    if (bolong.length) T('PODIUM_BOLONG', k, bolong.join('; ') + '.');
+    const kembar = []; if (n[1] > 1) kembar.push(n[1] + ' pemenang di Juara 1'); if (n[2] > 1) kembar.push(n[2] + ' pemenang di Juara 2'); if (n[3] > 2) kembar.push(n[3] + ' pemenang di Juara 3');
+    if (kembar.length) T('JUARA_KEMBAR', k, kembar.join('; ') + ' (wajar bila nilainya seri atau ada dua perunggu; pastikan bukan salah input).');
+    const ada = [1, 2, 3].filter(function (r) { return n[r] > 0; }).length, harus = Math.min(3, entriN);
+    if (entries.length && !bolong.length && ada < harus) T('PODIUM_KURANG', k, 'Podium baru sampai Juara ' + ada + ', padahal ada ' + entriN + ' ' + (Number(k.Anggota) > 1 ? 'tim/pasangan' : 'peserta') + ' terdaftar.');
+    const sk = skorBy[k.ID] || [];
+    if (!entries.length && (entriN > 0 || sk.length)) T('BELUM_JUARA', k, entriN + ' peserta/tim terdaftar' + (sk.length ? ', ' + sk.length + ' baris skor tercatat' : '') + ', tetapi juara belum ditetapkan.');
+
+    // pendaftaran & berkas, jenis kelamin, kelengkapan data
+    const tanpa = [], tolak = [], tunggu = [], jkBeda = [], kurang = [];
+    const g = String(k.Gender || '');
+    entries.forEach(function (e) {
+      e.anggota.forEach(function (a) {
+        if (a.hilang) return;
+        const st = regm[a.id]; a.reg = st || '';
+        if (!st) tanpa.push(a.nama); else if (st === 'ditolak') tolak.push(a.nama); else if (st === 'menunggu') tunggu.push(a.nama);
+        if ((g === 'L' || g === 'P') && a.jk && a.jk !== g) jkBeda.push(a.nama + ' (' + (a.jk === 'L' ? 'putra' : 'putri') + ')');
+        const p = pes[a.id], kk = []; if (!p.NISN) kk.push('NISN'); if (!p.TglLahir) kk.push('tgl lahir'); if (!(p.SekolahNama || p.SekolahID)) kk.push('sekolah'); if (!p.JK) kk.push('jenis kelamin');
+        if (kk.length) kurang.push(a.nama + ' (' + kk.join(', ') + ')');
+      });
+    });
+    if (tanpa.length) T('BELUM_TERDAFTAR', k, daftar(tanpa) + ' juara, tetapi tidak punya pendaftaran di nomor ini.', juaraUniq_(tanpa));
+    if (tolak.length) T('BERKAS_DITOLAK', k, daftar(tolak) + ' juara, padahal pendaftarannya berstatus ditolak.', juaraUniq_(tolak));
+    if (tunggu.length) T('BERKAS_MENUNGGU', k, daftar(tunggu) + ': berkas/pendaftaran belum disetujui.', juaraUniq_(tunggu));
+    if (jkBeda.length) T('JK_BEDA', k, 'Nomor ' + (g === 'L' ? 'putra' : 'putri') + ', tetapi juaranya: ' + daftar(jkBeda) + '.');
+    if (kurang.length) T('DATA_KURANG', k, 'Data atlet belum lengkap — ' + daftar(kurang, 4) + '.', juaraUniq_(kurang));
+
+    // cocokkan dengan peringkat di tabel Skor (hanya nomor perorangan)
+    if (sk.length && entries.length && !entries.some(function (e) { return e.tim; })) {
+      const sr = {}, pr = {};
+      sk.forEach(function (s) { const r = Number(s.Rank); if (s.PesertaID && r >= 1 && r <= 3) sr[s.PesertaID] = Math.min(sr[s.PesertaID] || 9, r); });
+      entries.forEach(function (e) { e.pesertaIds.forEach(function (pid) { pr[pid] = Math.min(pr[pid] || 9, e.rank); }); });
+      if (Object.keys(sr).length) {
+        const beda = juaraUniq_(Object.keys(sr).concat(Object.keys(pr))).filter(function (pid) { return sr[pid] !== pr[pid]; })
+          .map(function (pid) { return nm(pid) + ' (skor: ' + (sr[pid] ? 'peringkat ' + sr[pid] : '—') + ', podium: ' + (pr[pid] ? 'Juara ' + pr[pid] : '—') + ')'; });
+        if (beda.length) T('SKOR_BEDA', k, 'Podium tidak sama dengan peringkat di hasil skor: ' + daftar(beda, 4) + '.');
+      }
+    }
+    // sertifikat prestasi
+    const sBelum = [], sBeda = [];
+    entries.forEach(function (e) {
+      e.anggota.forEach(function (a) {
+        const cs = sertBy[a.id + '|' + k.ID] || [];
+        if (!cs.length) { a.sert = 'belum'; sBelum.push(a.nama); }
+        else if (cs.every(function (c) { return String(c.Peringkat) !== String(e.rank); })) { a.sert = 'beda'; sBeda.push(a.nama + ' (sertifikat Juara ' + cs[0].Peringkat + ', podium Juara ' + e.rank + ')'); }
+        else a.sert = 'ada';
+        podiumKat[a.id + '|' + k.ID] = 1;
+      });
+    });
+    if (sBeda.length) T('SERTIF_BEDA', k, 'Peringkat di sertifikat tidak sama dengan podium: ' + daftar(sBeda, 4) + '.');
+    if (sBelum.length) T('SERTIF_BELUM', k, daftar(sBelum) + ' belum punya sertifikat prestasi.', juaraUniq_(sBelum));
+
+    const mine = temuan.slice(mulai), sig = juaraSig_(rows.filter(function (h) { return Number(h.Peringkat) >= 1 && Number(h.Peringkat) <= 3; }));
+    const errN = mine.filter(function (t) { return t.tingkat === 'err'; }).length, warnN = mine.filter(function (t) { return t.tingkat === 'warn'; }).length;
+    const status = !entries.length ? (entriN > 0 || sk.length ? 'belum' : 'kosong') : errN ? 'err' : warnN ? 'warn' : 'ok';
+    const c = caborMap[k.CaborID] || (caborMap[k.CaborID] = { id: k.CaborID, nama: (cab[k.CaborID] || {}).Nama || 'Tanpa cabor', nomor: 0, berjuara: 0, emas: 0, perak: 0, perunggu: 0 });
+    c.nomor++; if (entries.length) c.berjuara++; c.emas += n[1]; c.perak += n[2]; c.perunggu += n[3];
+    nomorOut.push({ id: k.ID, kode: k.Kode, nama: namaNomor_(k), grup: k.Grup || '', caborId: k.CaborID, cabor: c.nama, gender: g, jenis: k.Jenis, peserta: pesertaN, entri: entriN, skor: sk.length,
+      podium: entries, temuan: mine.map(function (t) { return t.kode; }), err: errN, warn: warnN, status: status, sig: sig, cek: juaraCekOut_(cekMap[k.ID], sig) });
+  });
+
+  // sertifikat prestasi yang tidak punya podium
+  const yatim = {};
+  Object.keys(sertBy).forEach(function (key) {
+    const kid = key.split('|')[1], k = katAll[kid]; if (!k || k.EventID !== evId || podiumKat[key]) return;
+    (yatim[kid] = yatim[kid] || []).push(info(key.split('|')[0]).nama);
+  });
+  Object.keys(yatim).forEach(function (kid) { T('SERTIF_YATIM', katAll[kid], 'Ada sertifikat prestasi untuk ' + daftar(yatim[kid], 4) + ', tetapi atlet itu tidak ada di podium nomor ini.', juaraUniq_(yatim[kid])); });
+
+  // rekap medali = hitungan klasemen publik; bandingkan dengan tabel Medali yang tersimpan
+  const hm = hitungMedali_().filter(function (r) { return r[1] === evId; }), hit = {}, tersimpan = {};
+  hm.forEach(function (r) { hit[r[2] + '|' + r[3]] = r; });
+  readSheet_('Medali').forEach(function (m) { if (m.EventID === evId) tersimpan[m.Tipe + '|' + m.RefID] = m; });
+  const bedaM = [];
+  Object.keys(hit).forEach(function (key) { const m = tersimpan[key], r = hit[key]; if (!m || Number(m.Emas) !== Number(r[5]) || Number(m.Perak) !== Number(r[6]) || Number(m.Perunggu) !== Number(r[7])) bedaM.push(r[4] + ' (podium ' + r[5] + '/' + r[6] + '/' + r[7] + ', klasemen ' + (m ? m.Emas + '/' + m.Perak + '/' + m.Perunggu : 'kosong') + ')'); });
+  Object.keys(tersimpan).forEach(function (key) { if (!hit[key]) bedaM.push((tersimpan[key].Nama || key) + ' (klasemen ' + tersimpan[key].Emas + '/' + tersimpan[key].Perak + '/' + tersimpan[key].Perunggu + ', tidak ada di podium)'); });
+  if (bedaM.length) T('MEDALI_BEDA', null, bedaM.length + ' baris klasemen medali publik tidak sama dengan podium: ' + daftar(bedaM, 3) + '.');
+
+  const urutM = function (a, b) { return b.emas - a.emas || b.perak - a.perak || b.perunggu - a.perunggu || String(a.nama).localeCompare(String(b.nama)); };
+  const lst = function (tipe) { return hm.filter(function (r) { return r[2] === tipe; }).map(function (r) { return { ref: r[3], nama: r[4], emas: Number(r[5]), perak: Number(r[6]), perunggu: Number(r[7]), total: Number(r[5]) + Number(r[6]) + Number(r[7]), poin: Number(r[8]) }; }).sort(urutM); };
+  const cabor = Object.keys(caborMap).map(function (x) { return caborMap[x]; }).sort(function (a, b) { return String(a.nama).localeCompare(String(b.nama)); });
+  const tk = { err: 0, warn: 0, info: 0 }; temuan.forEach(function (t) { tk[t.tingkat]++; });
+  const stN = function (s) { return nomorOut.filter(function (x) { return x.status === s; }).length; };
+  const sum = function (f) { return nomorOut.reduce(function (t, x) { return t + f(x); }, 0); };
+  const cekN = nomorOut.filter(function (x) { return x.cek && !x.cek.berubah; }).length, cekUbah = nomorOut.filter(function (x) { return x.cek && x.cek.berubah; }).length;
+  return ok_({
+    event: { ID: ev.ID, Nama: ev.Nama, Kode: ev.Kode, TglMulai: ev.TglMulai, TglSelesai: ev.TglSelesai, Lokasi: ev.Lokasi },
+    nomor: nomorOut, temuan: temuan,
+    rekap: { sekolah: lst('sekolah'), dojo: lst('dojo'), atlet: lst('peserta'), cabor: cabor },
+    ringkas: { nomor: nomorOut.length, berjuara: nomorOut.length - stN('belum') - stN('kosong'), belum: stN('belum'), kosong: stN('kosong'),
+      emas: sum(function (x) { return x.podium.filter(function (e) { return e.rank === 1; }).length; }), perak: sum(function (x) { return x.podium.filter(function (e) { return e.rank === 2; }).length; }), perunggu: sum(function (x) { return x.podium.filter(function (e) { return e.rank === 3; }).length; }),
+      atlet: lst('peserta').length, sekolah: lst('sekolah').length, dojo: lst('dojo').length, err: tk.err, warn: tk.warn, info: tk.info, dicek: cekN, berubah: cekUbah },
+    dibuat: nowStr_()
+  });
+}
+
+function apiJuaraTandai_(ctx, d) {
+  const evId = String(d.eventId || ''), ev = byId_(readSheet_('Event'))[evId];
+  if (!ev) return fail_('Event tidak ditemukan.');
+  const items = Array.isArray(d.items) ? d.items : [];
+  if (!items.length) return fail_('Pilih nomor yang akan ditandai.');
+  if (items.length > JUARA_TANDA_MAKS) return fail_('Maksimal ' + JUARA_TANDA_MAKS + ' nomor sekali tandai.');
+  const kats = byId_(readSheet_('Kategori').filter(function (k) { return k.EventID === evId; })), hk = {};
+  readSheet_('Hasil').forEach(function (h) { if (kats[h.KategoriID] && Number(h.Peringkat) >= 1 && Number(h.Peringkat) <= 3) (hk[h.KategoriID] = hk[h.KategoriID] || []).push(h); });
+  const kunci = 'juara_cek_' + evId, peta = jsonSet_(kunci, {}), oleh = ctx.me.nama || ctx.me.email;
+  let ya = 0, batal = 0, lewat = 0; const ubah = {};
+  items.forEach(function (it) {
+    const kid = String(it && it.kategoriId || '');
+    if (!kats[kid]) { lewat++; return; }
+    if (it.ok === false) { if (peta[kid]) { delete peta[kid]; batal++; } ubah[kid] = null; return; }
+    const sig = juaraSig_(hk[kid] || []);
+    peta[kid] = [oleh, nowStr_(), sig, clean_(it.catatan, 200)]; ya++; ubah[kid] = juaraCekOut_(peta[kid], sig);
+  });
+  Object.keys(peta).forEach(function (k) { if (!kats[k]) delete peta[k]; });
+  setSetting_(kunci, Object.keys(peta).length ? JSON.stringify(peta) : null);
+  if (!ya && !batal) return fail_(lewat ? 'Nomor tidak ditemukan di event ini.' : 'Tidak ada tanda yang berubah.');
+  catat_(ctx, 'JuaraCek:' + evId, (ya ? ya + ' nomor ditandai sudah dikroscek' : '') + (ya && batal ? ', ' : '') + (batal ? batal + ' tanda dibatalkan' : ''));
+  return ok_({ cek: ubah, ya: ya, batal: batal, lewat: lewat }, (ya ? ya + ' nomor ditandai sudah dikroscek.' : '') + (ya && batal ? ' ' : '') + (batal ? batal + ' tanda dibatalkan.' : ''));
+}
+
+// ════════════════════════════════════════════════════════════════════
+// v5.4.0 — CEK PESERTA: daftar nama & total peserta, rekap, penanda data kurang/kemungkinan ganda,
+//          dan edit data peserta oleh panitia (validasi sama dengan pendaftaran + pratinjau dampak).
+//   peserta.cek     daftar (dipaginasi di server) + angka ringkas
+//   peserta.rekap   total per sekolah / dojo / kontingen / nomor / cabor / wilayah / tingkat / jenis kelamin
+//   peserta.detail  satu peserta lengkap (untuk formulir ubah)
+//   peserta.periksa pratinjau perubahan & dampaknya (tidak menulis, tidak masuk Log)
+//   peserta.ubah    simpan perubahan (Log mencatat nama isian; nilai data pribadi tidak ditulis)
+// Tidak ada kolom/tabel baru.
+// ════════════════════════════════════════════════════════════════════
+const CEKP_EDIT = ['Nama', 'NIK', 'NISN', 'NIKKenshi', 'TempatLahir', 'TglLahir', 'JK', 'Tingkat', 'Kelas', 'SekolahNama', 'Wilayah', 'DojoNama', 'Sabuk', 'Berat', 'Telp', 'NamaOrtu', 'TelpOrtu', 'Email'];
+const CEKP_PRIBADI = ['NIK', 'NISN', 'NIKKenshi', 'TglLahir', 'TempatLahir', 'Telp', 'TelpOrtu', 'NamaOrtu', 'Email'];   // nilainya tidak ditulis ke Log
+const CEKP_PER_MAKS = 1000;
+const CEKP_LABEL = { Nama: 'Nama', NIK: 'NIK', NISN: 'NISN', NIKKenshi: 'No. KTA / NIK kenshi', TempatLahir: 'Tempat lahir', TglLahir: 'Tanggal lahir', JK: 'Jenis kelamin', Tingkat: 'Tingkat', Kelas: 'Kelas', SekolahNama: 'Sekolah', Wilayah: 'Wilayah', DojoNama: 'Dojo', Sabuk: 'Sabuk', Berat: 'Berat', Telp: 'No. HP atlet', NamaOrtu: 'Nama orang tua/wali', TelpOrtu: 'No. HP orang tua/wali', Email: 'Email' };
+
+function cekpDok_(p) { try { const d = JSON.parse(p.Dok || '{}'); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
+/** Isian biodata yang masih kosong / tidak sah (sama dengan syarat pendaftaran). */
+function cekpKurangBio_(p) {
+  const k = [], nik = String(p.NIK || '').replace(/\D/g, '');
+  if (!nik) k.push('NIK'); else if (nik.length !== 16) k.push('NIK (bukan 16 digit)');
+  if (String(p.NISN || '').replace(/\D/g, '').length !== 10) k.push('NISN');
+  if (!normHp_(p.Telp) && !normHp_(p.TelpOrtu)) k.push('No. HP');
+  if (!/^\d{4}-\d{2}-\d{2}/.test(String(p.TglLahir || ''))) k.push('Tgl lahir');
+  if (!clean_(p.TempatLahir, 60)) k.push('Tempat lahir');
+  if (p.JK !== 'L' && p.JK !== 'P') k.push('Jenis kelamin');
+  if (!clean_(p.SekolahNama, 120) && !p.SekolahID) k.push('Sekolah');
+  return k;
+}
+function cekpKurangBerkas_(p, wajib) {
+  const dok = cekpDok_(p);
+  return wajib.filter(function (k) { return k === 'foto' ? !p.Foto : !dok[k]; }).map(function (k) { return DOK_DEF[k] || k; });
+}
+function cekpKonteks_(evId) {
+  const evs = byId_(readSheet_('Event'));
+  if (evId && !evs[evId]) throw new Error('Event tidak ditemukan.');
+  const pes = readSheet_('Peserta'), C = { evId: evId, ev: evs[evId] || null, evs: evs, pes: pes, kats: byId_(readSheet_('Kategori')), akun: byId_(readSheet_('Akun')),
+    sek: byId_(readSheet_('Sekolah')), doj: byId_(readSheet_('Dojo')), cabor: byId_(readSheet_('Cabor')), wajib: dokWajib_(), regOf: {}, ubah: {}, gd: {}, info: {} };
+  readSheet_('Pendaftaran').forEach(function (r) { if (evId && r.EventID !== evId) return; (C.regOf[r.PesertaID] = C.regOf[r.PesertaID] || []).push(r); });
+  readSheet_('UbahData').forEach(function (u) { if (u.Status === 'menunggu') C.ubah[u.PesertaID] = (C.ubah[u.PesertaID] || 0) + 1; });
+  pes.forEach(function (p) { const t = String(p.TglLahir || '').slice(0, 10); if (!t || !normNama_(p.Nama)) return; const k = normNama_(p.Nama) + '|' + t; (C.gd[k] = C.gd[k] || []).push(p.ID); });
+  pes.forEach(function (p) { C.info[p.ID] = cekpInfo_(p, C); });
+  return C;
+}
+function cekpInfo_(p, C) {
+  const rs = C.regOf[p.ID] || [], s = {}, kids = [], kidsAktif = [];
+  let entri = 0;
+  rs.forEach(function (r) {
+    s[r.Status] = (s[r.Status] || 0) + 1;
+    String(r.KategoriIDs || '').split(',').forEach(function (k) {
+      k = k.trim(); if (!k) return;
+      if (kids.indexOf(k) < 0) kids.push(k);
+      if (r.Status !== 'ditolak') { entri++; if (kidsAktif.indexOf(k) < 0) kidsAktif.push(k); }
+    });
+  });
+  const st = !rs.length ? 'belum' : s.disetujui ? 'disetujui' : s.menunggu ? 'menunggu' : 'ditolak';
+  const g = C.gd[normNama_(p.Nama) + '|' + String(p.TglLahir || '').slice(0, 10)];
+  return { st: st, daftar: st === 'disetujui' || st === 'menunggu', kids: kids, kidsAktif: kidsAktif, entri: entri, kb: cekpKurangBio_(p), bk: cekpKurangBerkas_(p, C.wajib),
+    sek: clean_(p.SekolahNama, 120) || (C.sek[p.SekolahID] || {}).Nama || '', doj: clean_(p.DojoNama, 120) || (C.doj[p.DojoID] || {}).Nama || '',
+    gd: g && g.length > 1 ? g.filter(function (x) { return x !== p.ID; }) : [], ub: C.ubah[p.ID] || 0 };
+}
+function cekpFilter_(d) {
+  const s = function (k, n) { return clean_(d[k], n || 80); };
+  return { q: s('q', 80).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6), status: s('status', 12), jk: s('jk', 1), bio: s('bio', 8), berkas: s('berkas', 8), ubah: !!d.ubah, ganda: !!d.ganda,
+    nomorId: s('nomorId'), caborId: s('caborId'), sekolah: s('sekolah', 120) === '-' ? '-' : normNama_(s('sekolah', 120)), dojo: s('dojo', 120) === '-' ? '-' : normNama_(s('dojo', 120)), akunId: s('akunId'), tingkat: s('tingkat', 5), wilayah: s('wilayah', 60), urut: s('urut', 10) };
+}
+function cekpHay_(p, I, C) {
+  const a = C.akun[p.AkunID] || {};
+  return [p.Nama, p.ID, p.NIK, p.NISN, p.NoKTA, p.NIKKenshi, I.sek, I.doj, p.Wilayah, a.Nama, a.Email].join(' ').toLowerCase();
+}
+function cekpLolos_(p, I, f, C) {
+  if (f.status) { if (f.status === 'daftar') { if (!I.daftar) return false; } else if (I.st !== f.status) return false; }
+  if (f.jk && (f.jk === '-' ? (p.JK === 'L' || p.JK === 'P') : p.JK !== f.jk)) return false;
+  if (f.bio === 'kurang' && !I.kb.length) return false; if (f.bio === 'lengkap' && I.kb.length) return false;
+  if (f.berkas === 'kurang' && !I.bk.length) return false; if (f.berkas === 'lengkap' && I.bk.length) return false;
+  if (f.ubah && !I.ub) return false; if (f.ganda && !I.gd.length) return false;
+  if (f.akunId && (f.akunId === '-' ? p.AkunID : p.AkunID !== f.akunId)) return false;
+  if (f.tingkat && (f.tingkat === '-' ? p.Tingkat : p.Tingkat !== f.tingkat)) return false;
+  if (f.wilayah && (f.wilayah === '-' ? clean_(p.Wilayah, 60) : clean_(p.Wilayah, 60) !== f.wilayah)) return false;
+  if (f.sekolah && (f.sekolah === '-' ? I.sek : normNama_(I.sek) !== f.sekolah)) return false;
+  if (f.dojo && (f.dojo === '-' ? I.doj : normNama_(I.doj) !== f.dojo)) return false;
+  const kk = f.status === 'daftar' || f.status === 'disetujui' || f.status === 'menunggu' ? I.kidsAktif : I.kids;   // sama dengan hitungan di tab Rekap
+  if (f.nomorId && kk.indexOf(f.nomorId) < 0) return false;
+  if (f.caborId && !kk.some(function (k) { return (C.kats[k] || {}).CaborID === f.caborId; })) return false;
+  if (f.q.length) { const h = cekpHay_(p, I, C); for (let i = 0; i < f.q.length; i++) if (h.indexOf(f.q[i]) < 0) return false; }
+  return true;
+}
+function cekpBaris_(p, C) {
+  const I = C.info[p.ID], a = C.akun[p.AkunID] || {}, nomor = [], acuan = C.ev ? C.ev.TglMulai : todayStr_();
+  (C.regOf[p.ID] || []).forEach(function (r) {
+    const ev = C.evs[r.EventID] || {};
+    String(r.KategoriIDs || '').split(',').forEach(function (k) {
+      k = k.trim(); if (!k) return; const kt = C.kats[k];
+      nomor.push([k, kt ? kt.Kode || '' : '', kt ? String(kt.Nama).split(' · ').pop() : k, r.Status, ev.Kode || '']);
+    });
+  });
+  return { id: p.ID, nama: p.Nama, jk: p.JK, tgl: String(p.TglLahir || '').slice(0, 10), umur: umurPada_(String(p.TglLahir || ''), acuan), tingkat: p.Tingkat || '', kelas: p.Kelas || '', sabuk: p.Sabuk || '',
+    sek: I.sek, doj: I.doj, wil: p.Wilayah || '', akun: p.AkunID || '', an: a.Nama || '', at: a.Tipe || '', st: I.st, n: nomor, entri: I.entri, kb: I.kb, bk: I.bk, ub: I.ub, gd: I.gd.length };
+}
+function cekpRingkas_(C) {
+  const r = { master: C.pes.length, atlet: 0, disetujui: 0, menunggu: 0, ditolak: 0, belum: 0, putra: 0, putri: 0, entri: 0, kontingen: 0, sekolah: 0, dojo: 0, bioKurang: 0, berkasKurang: 0, lengkap: 0, ganda: 0, ubah: 0, official: 0, kuota: C.ev ? Number(C.ev.Kuota || 0) : 0 };
+  const ak = {}, sk = {}, dj = {};
+  C.pes.forEach(function (p) {
+    const I = C.info[p.ID]; r.ubah += I.ub; r[I.st]++;
+    if (!I.daftar) return;
+    r.atlet++; if (p.JK === 'L') r.putra++; else if (p.JK === 'P') r.putri++;
+    r.entri += I.entri; if (p.AkunID) ak[p.AkunID] = 1; if (I.sek) sk[normNama_(I.sek)] = 1; if (I.doj) dj[normNama_(I.doj)] = 1;
+    if (I.kb.length) r.bioKurang++; if (I.bk.length) r.berkasKurang++; if (!I.kb.length && !I.bk.length) r.lengkap++; if (I.gd.length) r.ganda++;
+  });
+  r.kontingen = Object.keys(ak).length; r.sekolah = Object.keys(sk).length; r.dojo = Object.keys(dj).length;
+  if (C.evId) { const o = {}; readSheet_('Pengajuan').forEach(function (g) { if (g.EventID === C.evId && g.Status !== 'ditolak') String(g.OfficialIDs || '').split(',').forEach(function (i) { if (i) o[i] = 1; }); }); r.official = Object.keys(o).length; }
+  else r.official = readSheet_('Official').length;
+  return r;
+}
+const CEKP_RANK = { belum: 0, ditolak: 1, menunggu: 2, disetujui: 3 };
+function apiPesertaCek_(ctx, d) {
+  d = d || {}; const evId = String(d.eventId || ''), C = cekpKonteks_(evId), f = cekpFilter_(d);
+  const ids = C.pes.filter(function (p) { return cekpLolos_(p, C.info[p.ID], f, C); });
+  const nm = function (a, b) { return String(a.Nama).localeCompare(String(b.Nama), 'id') || (a.ID < b.ID ? -1 : 1); };
+  if (f.urut === 'sekolah') ids.sort(function (a, b) { return C.info[a.ID].sek.localeCompare(C.info[b.ID].sek, 'id') || nm(a, b); });
+  else if (f.urut === 'terbaru') ids.sort(function (a, b) { return String(b.Dibuat || '').localeCompare(String(a.Dibuat || '')) || (a.ID < b.ID ? 1 : -1); });
+  else if (f.urut === 'status') ids.sort(function (a, b) { return CEKP_RANK[C.info[b.ID].st] - CEKP_RANK[C.info[a.ID].st] || nm(a, b); });
+  else ids.sort(nm);
+  const per = Math.max(10, Math.min(CEKP_PER_MAKS, Math.floor(Number(d.per)) || 50)), total = ids.length, maks = Math.max(1, Math.ceil(total / per)), hal = Math.max(1, Math.min(maks, Math.floor(Number(d.hal)) || 1));
+  return ok_({ event: C.ev ? { id: C.ev.ID, nama: C.ev.Nama, kode: C.ev.Kode, kuota: Number(C.ev.Kuota || 0) } : null, ringkas: cekpRingkas_(C), total: total, hal: hal, per: per,
+    baris: ids.slice((hal - 1) * per, hal * per).map(function (p) { return cekpBaris_(p, C); }), dibuat: nowStr_() });
+}
+
+const CEKP_KELOMPOK = ['sekolah', 'dojo', 'akun', 'nomor', 'cabor', 'wilayah', 'tingkat', 'jk'];
+function apiPesertaRekap_(ctx, d) {
+  d = d || {}; const evId = String(d.eventId || ''), kel = CEKP_KELOMPOK.indexOf(String(d.kelompok || '')) >= 0 ? String(d.kelompok) : 'sekolah', C = cekpKonteks_(evId);
+  const G = {}, ambil = function (key, nama, sub, extra) {
+    return G[key] || (G[key] = Object.assign({ k: key, nama: nama, sub: sub || '', atlet: 0, putra: 0, putri: 0, entri: 0, disetujui: 0, menunggu: 0, kb: 0, bk: 0 }, extra || {}));
+  };
+  const SJK = { L: 'Putra', P: 'Putri' };
+  C.pes.forEach(function (p) {
+    const I = C.info[p.ID]; if (!I.daftar) return;
+    const bagian = [];   // [kunci, nama, sub, entri, status, extra]
+    if (kel === 'sekolah') bagian.push([I.sek ? normNama_(I.sek) : '-', I.sek || '(tanpa sekolah)', p.Wilayah || '', I.entri, I.st]);
+    else if (kel === 'dojo') bagian.push([I.doj ? normNama_(I.doj) : '-', I.doj || '(tanpa dojo)', '', I.entri, I.st]);
+    else if (kel === 'akun') { const a = C.akun[p.AkunID] || {}; bagian.push([p.AkunID || '-', a.Nama || '(tanpa akun)', (a.Tipe || '') + (a.Wilayah ? ' · ' + a.Wilayah : ''), I.entri, I.st]); }
+    else if (kel === 'wilayah') bagian.push([clean_(p.Wilayah, 60) || '-', clean_(p.Wilayah, 60) || '(tanpa wilayah)', '', I.entri, I.st]);
+    else if (kel === 'tingkat') bagian.push([p.Tingkat || '-', p.Tingkat || '(tanpa tingkat)', '', I.entri, I.st]);
+    else if (kel === 'jk') bagian.push([p.JK || '-', SJK[p.JK] || '(belum diisi)', '', I.entri, I.st]);
+    else {
+      const per = {};   // kunci → { entri, st }
+      (C.regOf[p.ID] || []).forEach(function (r) {
+        if (r.Status === 'ditolak') return;
+        String(r.KategoriIDs || '').split(',').forEach(function (k) {
+          k = k.trim(); const kt = C.kats[k]; if (!k || !kt) return;
+          const key = kel === 'nomor' ? k : (kt.CaborID || '-'), o = per[key] || (per[key] = { entri: 0, st: 'menunggu', kt: kt });
+          o.entri++; if (r.Status === 'disetujui') o.st = 'disetujui';
+        });
+      });
+      Object.keys(per).forEach(function (key) {
+        const o = per[key], kt = o.kt, cb = C.cabor[kt.CaborID] || {}, ev = C.evs[kt.EventID] || {};
+        if (kel === 'nomor') bagian.push([key, String(kt.Nama).split(' · ').pop(), (ev.Kode || ev.Nama || '') + (cb.Nama ? ' · ' + cb.Nama : ''), o.entri, o.st, { kode: kt.Kode || '', kuota: Number(kt.Kuota || 0), tim: isTim_(kt) ? 1 : 0 }]);
+        else bagian.push([key, cb.Nama || '(tanpa cabor)', '', o.entri, o.st]);
+      });
+    }
+    bagian.forEach(function (b) {
+      const o = ambil(b[0], b[1], b[2], b[5]);
+      o.atlet++; if (p.JK === 'L') o.putra++; else if (p.JK === 'P') o.putri++;
+      o.entri += b[3]; if (b[4] === 'disetujui') o.disetujui++; else o.menunggu++;
+      if (I.kb.length) o.kb++; if (I.bk.length) o.bk++;
+    });
+  });
+  if (kel === 'nomor' && evId) Object.keys(C.kats).forEach(function (k) {   // nomor yang belum ada pesertanya ikut tampil (0)
+    const kt = C.kats[k]; if (kt.EventID !== evId || G[k]) return; const cb = C.cabor[kt.CaborID] || {}, ev = C.evs[kt.EventID] || {};
+    ambil(k, String(kt.Nama).split(' · ').pop(), (ev.Kode || ev.Nama || '') + (cb.Nama ? ' · ' + cb.Nama : ''), { kode: kt.Kode || '', kuota: Number(kt.Kuota || 0), tim: isTim_(kt) ? 1 : 0 });
+  });
+  const baris = Object.keys(G).map(function (k) { return G[k]; });
+  baris.sort(function (a, b) { return b.atlet - a.atlet || String(a.nama).localeCompare(String(b.nama), 'id'); });
+  const jumlah = { atlet: 0, putra: 0, putri: 0, entri: 0, disetujui: 0, menunggu: 0 };
+  baris.forEach(function (b) { Object.keys(jumlah).forEach(function (k) { jumlah[k] += b[k]; }); });
+  return ok_({ kelompok: kel, event: C.ev ? { id: C.ev.ID, nama: C.ev.Nama } : null, baris: baris.slice(0, 3000), banyak: baris.length, jumlah: jumlah, atletUnik: cekpRingkas_(C).atlet,
+    catatan: kel === 'nomor' || kel === 'cabor' ? 'Satu atlet yang ikut beberapa ' + (kel === 'nomor' ? 'nomor' : 'cabor') + ' dihitung di setiap barisnya; jumlah baris bisa melebihi total atlet.' : '', dibuat: nowStr_() });
+}
+
+function cekpFull_(p) {
+  const o = { ID: p.ID, Dibuat: p.Dibuat || '', AkunID: p.AkunID || '', Foto: p.Foto ? 1 : 0 };
+  CEKP_EDIT.forEach(function (k) { o[k] = k === 'NIKKenshi' ? String(p.NIKKenshi || p.NoKTA || '') : k === 'TglLahir' ? String(p.TglLahir || '').slice(0, 10) : String(p[k] || ''); });
+  return o;
+}
+function apiPesertaDetail_(ctx, d) {
+  const p = readSheet_('Peserta').filter(function (x) { return x.ID === String((d || {}).id || ''); })[0]; if (!p) return fail_('Peserta tidak ditemukan.');
+  const C = cekpKonteks_(''), I = C.info[p.ID], a = C.akun[p.AkunID] || {}, katt = C.kats;
+  const daftar = readSheet_('Pendaftaran').filter(function (r) { return r.PesertaID === p.ID; }).map(function (r) {
+    const ev = C.evs[r.EventID] || {}, tim = jsonAman_(r.Tim, {});
+    return { id: r.ID, eventId: r.EventID, event: ev.Nama || r.EventID, kode: ev.Kode || '', status: r.Status, pengajuan: r.PengajuanID || '', waktu: r.Waktu || '',
+      nomor: String(r.KategoriIDs || '').split(',').map(function (k) { k = k.trim(); const kt = katt[k]; return k ? { id: k, nama: kt ? (kt.Kode ? kt.Kode + ' · ' : '') + String(kt.Nama).split(' · ').pop() : k, tim: tim[k] || '' } : null; }).filter(Boolean) };
+  });
+  const ubah = readSheet_('UbahData').filter(function (u) { return u.PesertaID === p.ID && u.Status === 'menunggu'; }).map(function (u) { return { id: u.ID, waktu: u.Waktu, jenis: u.Jenis, alasan: u.Alasan, isian: Object.keys(jsonAman_(u.Data, {}).diff || {}).length }; });
+  const ganda = I.gd.map(function (id) { const q = byId_(C.pes)[id] || {}; return { id: id, nama: q.Nama, sek: (C.info[id] || {}).sek || '', akun: (C.akun[q.AkunID] || {}).Nama || '' }; });
+  const kartu = readSheet_('IDCard').filter(function (c) { return c.RefTipe === 'peserta' && c.RefID === p.ID && c.Status === 'aktif'; }).length;
+  const hasil = readSheet_('Hasil').filter(function (h) { return h.PesertaID === p.ID; }).length;
+  const sert = readSheet_('Sertifikat').filter(function (s) { return s.PesertaID === p.ID; }).length;
+  return ok_({ peserta: cekpFull_(p), akun: { id: a.ID || '', nama: a.Nama || '', tipe: a.Tipe || '', email: a.Email || '', telp: a.Telp || '', wilayah: a.Wilayah || '' }, daftar: daftar, kb: I.kb, bk: I.bk, ubah: ubah, ganda: ganda,
+    kartu: kartu, hasil: hasil, sert: sert, terkunci: atletTerkunci_(p.ID), wajib: C.wajib.map(function (k) { return DOK_DEF[k] || k; }) });
+}
+
+/** Isian dianggap berubah hanya bila nilai kirimannya berbeda dari yang tersimpan → data lama yang kurang rapi tidak menghalangi perbaikan isian lain. */
+function cekpAsal_(p, k) {
+  if (k === 'NIKKenshi') return String(p.NIKKenshi || p.NoKTA || '').trim();
+  if (k === 'TglLahir') return String(p.TglLahir || '').slice(0, 10);
+  return String(p[k] === undefined || p[k] === null ? '' : p[k]).trim();
+}
+function cekpSiapkan_(p, data, semua) {
+  data = data || {};
+  const g = function (k) { return Object.prototype.hasOwnProperty.call(data, k); }, kirim = function (k) { return String(data[k] === undefined || data[k] === null ? '' : data[k]).trim(); };
+  const berubah = function (k) { return g(k) && kirim(k) !== cekpAsal_(p, k); };
+  const rec = Object.assign({}, p), galat = [], warn = [], digit = function (v, n) { return clean_(v, n).replace(/\D/g, ''); }, lain = semua.filter(function (x) { return x.ID !== p.ID; });
+  if (berubah('Nama')) { rec.Nama = clean_(data.Nama, 100).replace(/\s+/g, ' '); if (rec.Nama.length < 2) galat.push('Nama wajib diisi (minimal 2 huruf).'); }
+  if (berubah('NIK')) {
+    rec.NIK = digit(data.NIK, 24); if (rec.NIK && rec.NIK.length !== 16) galat.push('NIK harus 16 digit angka.');
+    const o = rec.NIK && lain.filter(function (x) { return x.NIK === rec.NIK; })[0]; if (o) galat.push('NIK sudah dipakai atlet lain: ' + o.Nama + ' (' + o.ID + ').');
+  }
+  if (berubah('NISN')) {
+    rec.NISN = digit(data.NISN, 14); if (rec.NISN && rec.NISN.length !== 10) galat.push('NISN harus 10 digit angka.');
+    const o = rec.NISN && lain.filter(function (x) { return x.NISN === rec.NISN; })[0]; if (o) galat.push('NISN sudah dipakai atlet lain: ' + o.Nama + ' (' + o.ID + ').');
+  }
+  if (berubah('NIKKenshi')) {
+    rec.NIKKenshi = clean_(data.NIKKenshi, 40); rec.NoKTA = rec.NIKKenshi;
+    const o = rec.NIKKenshi && lain.filter(function (x) { return (x.NoKTA && x.NoKTA.toLowerCase() === rec.NIKKenshi.toLowerCase()) || (x.NIKKenshi && x.NIKKenshi.toLowerCase() === rec.NIKKenshi.toLowerCase()); })[0];
+    if (o) galat.push('No. KTA / NIK kenshi sudah dipakai atlet lain: ' + o.Nama + ' (' + o.ID + ').');
+  }
+  if (berubah('TempatLahir')) rec.TempatLahir = clean_(data.TempatLahir, 60);
+  if (berubah('TglLahir')) {
+    const v = clean_(data.TglLahir, 10); rec.TglLahir = v;
+    if (v) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v), dt = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      if (!m || dt.getUTCFullYear() !== +m[1] || dt.getUTCMonth() !== +m[2] - 1 || dt.getUTCDate() !== +m[3]) galat.push('Tanggal lahir tidak valid (format tahun-bulan-tanggal).');
+      else if (v > todayStr_()) galat.push('Tanggal lahir tidak boleh di masa depan.');
+      else { const u = umurPada_(v, todayStr_()); if (u < 4 || u > 20) warn.push('Tanggal lahir menghasilkan umur ' + u + ' tahun — tidak lazim untuk peserta pelajar. Periksa kembali.'); }
+    }
+  }
+  if (berubah('JK')) { const v = kirim('JK'); if (v && v !== 'L' && v !== 'P') galat.push('Jenis kelamin harus L atau P.'); rec.JK = v; }
+  if (berubah('Tingkat')) { const v = kirim('Tingkat'); if (v && !KELAS_TINGKAT[v]) galat.push('Tingkat harus SD, SMP, atau SMA.'); rec.Tingkat = v; }
+  if (berubah('Kelas')) { const v = clean_(data.Kelas, 3).replace(/\D/g, ''); if (kirim('Kelas') && !(Number(v) >= 1 && Number(v) <= 12)) galat.push('Kelas harus angka 1–12.'); rec.Kelas = v; }
+  if ((berubah('Tingkat') || berubah('Kelas')) && rec.Tingkat && KELAS_TINGKAT[rec.Tingkat] && rec.Kelas) {
+    const r = KELAS_TINGKAT[rec.Tingkat]; if (Number(rec.Kelas) < r[0] || Number(rec.Kelas) > r[1]) galat.push('Kelas ' + rec.Kelas + ' tidak sesuai tingkat ' + rec.Tingkat + ' (kelas ' + r[0] + '–' + r[1] + ').');
+  }
+  if (berubah('SekolahNama')) rec.SekolahNama = clean_(data.SekolahNama, 120);
+  if (berubah('Wilayah')) rec.Wilayah = clean_(data.Wilayah, 60);
+  if (berubah('DojoNama')) rec.DojoNama = clean_(data.DojoNama, 120);
+  if (berubah('Sabuk')) {
+    const v = clean_(data.Sabuk, 20); if (v && !/^(kyu|geup|kup|sabuk|dan|poom|tingkat)\b/i.test(v)) galat.push('Format tingkatan/sabuk tidak dikenal (contoh: Kyu 5, Geup 3, Dan 1).');
+    rec.Sabuk = normSabuk_(v);
+  }
+  if (berubah('Berat')) { const v = clean_(data.Berat, 6); if (v && !(Number(v.replace(',', '.')) > 0 && Number(v.replace(',', '.')) < 200)) galat.push('Berat badan tidak valid.'); rec.Berat = v; }
+  ['Telp', 'TelpOrtu'].forEach(function (k) {
+    if (!berubah(k)) return; const mentah = String(data[k] === undefined || data[k] === null ? '' : data[k]).trim(), h = normHp_(mentah);
+    if (h === null || (mentah && !h)) galat.push('No. HP ' + (k === 'Telp' ? 'atlet' : 'orang tua/wali') + ' tidak valid (contoh 081234567890).'); else rec[k] = h;
+  });
+  if (berubah('NamaOrtu')) rec.NamaOrtu = clean_(data.NamaOrtu, 100);
+  if (berubah('Email')) { const v = clean_(data.Email, 120).toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) galat.push('Email tidak valid.'); rec.Email = v; }
+  const diff = {};
+  CEKP_EDIT.forEach(function (k) { const a = cekpAsal_(p, k), b = cekpAsal_(rec, k); if (a !== b) diff[k] = [a, b]; });
+  return { rec: rec, galat: galat, warn: warn, diff: diff };
+}
+/** Dampak perubahan pada data lain. t: 'warn' (perlu perhatian) | 'info'. */
+function cekpCariId_(sheet, nama) {
+  const n = normNama_(nama); if (!n) return '';
+  const ex = readSheet_(sheet).filter(function (s) { return normNama_(s.Nama) === n; })[0]; return ex ? ex.ID : '';
+}
+function cekpDampak_(p, rec0, diff, semua) {
+  const rec = Object.assign({}, rec0); if (diff.SekolahNama) rec.SekolahID = cekpCariId_('Sekolah', rec.SekolahNama);   // tanpa membuat baris Sekolah baru
+  const out = [], kk = Object.keys(diff), ada = function () { for (let i = 0; i < arguments.length; i++) if (diff[arguments[i]]) return true; return false; };
+  const regs = readSheet_('Pendaftaran').filter(function (r) { return r.PesertaID === p.ID; }), evs = byId_(readSheet_('Event')), kats = byId_(readSheet_('Kategori')), cabor = byId_(readSheet_('Cabor')), pes = byId_(semua);
+  if (ada('JK', 'Kelas', 'Sabuk', 'TglLahir', 'Berat')) {
+    regs.forEach(function (r) {
+      if (r.Status === 'ditolak') return; const ev = evs[r.EventID];
+      String(r.KategoriIDs || '').split(',').forEach(function (kid) {
+        const k = kats[kid.trim()]; if (!k) return; const sy = syaratNomor_(k, cabor[k.CaborID]);
+        const brt = sy.berat ? (r.Berat || rec.Berat) : undefined, baru = layak_(k, rec, ev, brt), lama = layak_(k, p, ev, sy.berat ? (r.Berat || p.Berat) : undefined);
+        if (baru && baru !== lama) out.push({ t: 'warn', x: 'Tidak memenuhi syarat nomor "' + String(k.Nama).split(' · ').pop() + '" (' + ((ev || {}).Nama || r.EventID) + '): ' + baru + (lama ? ' (sebelumnya sudah tidak sesuai karena ' + lama + ')' : ' — sebelumnya memenuhi') + '.' });
+      });
+    });
+  }
+  if (ada('SekolahNama', 'Kelas', 'Tingkat')) {
+    regs.forEach(function (r) {
+      if (r.Status === 'ditolak') return; const tim = jsonAman_(r.Tim, {});
+      Object.keys(tim).forEach(function (kid) {
+        const k = kats[kid], lb = String(tim[kid] || ''); if (!k || !lb) return;
+        if (/^Luar \[/.test(lb)) { if (ada('SekolahNama')) out.push({ t: 'info', x: 'Nomor tim "' + String(k.Nama).split(' · ').pop() + '" dicatat sebagai tim akun mandiri; label tim masih memuat nama sekolah lama.' }); return; }
+        const rekan = readSheet_('Pendaftaran').filter(function (x) { return x.EventID === r.EventID && x.PesertaID !== p.ID && x.Status !== 'ditolak' && String(jsonAman_(x.Tim, {})[kid] || '') === lb; }).map(function (x) { return pes[x.PesertaID]; }).filter(Boolean);
+        if (!rekan.length) return;
+        const sebelum = cekAnggotaTim_(k, [p].concat(rekan), lb).length, sesudah = cekAnggotaTim_(k, [rec].concat(rekan), lb);
+        if (sesudah.length && !sebelum) out.push({ t: 'warn', x: 'Aturan tim terlanggar setelah perubahan — ' + sesudah[0] });
+      });
+    });
+  }
+  if (ada('Nama', 'SekolahNama', 'DojoNama')) {
+    const kartu = readSheet_('IDCard').filter(function (c) { return c.RefTipe === 'peserta' && c.RefID === p.ID && c.Status === 'aktif'; }).length;
+    if (kartu) out.push({ t: 'info', x: kartu + ' ID card akan diperbarui otomatis (nomor kartu tetap).' });
+    const hasil = readSheet_('Hasil').filter(function (h) { return h.PesertaID === p.ID && Number(h.Peringkat) >= 1 && Number(h.Peringkat) <= 3; }).length;
+    if (hasil) out.push({ t: ada('SekolahNama', 'DojoNama') ? 'warn' : 'info', x: 'Atlet ini punya ' + hasil + ' hasil podium — klasemen medali dihitung ulang' + (ada('SekolahNama', 'DojoNama') ? '; medali berpindah ke sekolah/dojo yang baru.' : '.') });
+    const sert = readSheet_('Sertifikat').filter(function (s) { return s.PesertaID === p.ID; });
+    if (sert.length) out.push({ t: 'info', x: sert.length + ' sertifikat digital ikut menampilkan data baru saat dibuka/diunduh. Sertifikat yang sudah dicetak tidak berubah — terbitkan ulang bila perlu.' });
+  }
+  const mn = readSheet_('UbahData').filter(function (u) { return u.PesertaID === p.ID && u.Status === 'menunggu'; }).length;
+  if (mn) out.push({ t: 'warn', x: 'Masih ada ' + mn + ' pengajuan perubahan biodata dari akun yang menunggu pemeriksaan. Periksa di menu Perubahan Biodata agar tidak saling menimpa.' });
+  if (kk.length && atletTerkunci_(p.ID)) out.push({ t: 'info', x: 'Atlet sudah disahkan. Perubahan langsung oleh panitia ini dicatat di Log aktivitas.' });
+  const t = String(rec.TglLahir || '').slice(0, 10);
+  if ((diff.Nama || diff.TglLahir) && t) {
+    const k = normNama_(rec.Nama), g = semua.filter(function (x) { return x.ID !== p.ID && normNama_(x.Nama) === k && String(x.TglLahir || '').slice(0, 10) === t; })[0];
+    if (g) out.push({ t: 'warn', x: 'Nama dan tanggal lahir sama dengan ' + g.Nama + ' (' + g.ID + ') — kemungkinan data ganda.' });
+  }
+  return out;
+}
+function cekpUbahDiff_(diff) { return Object.keys(diff).map(function (k) { return { k: k, l: CEKP_LABEL[k] || k, a: diff[k][0], b: diff[k][1] }; }); }
+function apiPesertaPeriksa_(ctx, d) {
+  d = d || {}; const semua = readSheet_('Peserta'), p = semua.filter(function (x) { return x.ID === String(d.id || ''); })[0]; if (!p) return fail_('Peserta tidak ditemukan.');
+  const s = cekpSiapkan_(p, d.data, semua);
+  if (s.galat.length) return fail_(s.galat.slice(0, 4).join(' • '), { errors: s.galat });
+  if (!Object.keys(s.diff).length) return fail_('Tidak ada data yang berubah.');
+  return ok_({ diff: cekpUbahDiff_(s.diff), dampak: s.warn.map(function (x) { return { t: 'warn', x: x }; }).concat(cekpDampak_(p, s.rec, s.diff, semua)) });
+}
+function apiPesertaUbah_(ctx, d) {
+  d = d || {}; const semua = readSheet_('Peserta'), p = semua.filter(function (x) { return x.ID === String(d.id || ''); })[0]; if (!p) return fail_('Peserta tidak ditemukan.');
+  const s = cekpSiapkan_(p, d.data, semua);
+  if (s.galat.length) return fail_(s.galat.slice(0, 4).join(' • '), { errors: s.galat });
+  const diff = s.diff, kk = Object.keys(diff); if (!kk.length) return fail_('Tidak ada data yang berubah.');
+  const dampak = s.warn.map(function (x) { return { t: 'warn', x: x }; }).concat(cekpDampak_(p, s.rec, diff, semua)), rec = s.rec;
+  if (diff.SekolahNama || diff.Wilayah || (!rec.SekolahID && rec.SekolahNama)) rec.SekolahID = rec.SekolahNama ? cariAtauBuat_('Sekolah', 'SKL', rec.SekolahNama, rec.Wilayah) : '';
+  if (diff.DojoNama || (!rec.DojoID && rec.DojoNama)) rec.DojoID = rec.DojoNama ? cariAtauBuat_('Dojo', 'DJO', rec.DojoNama, '') : '';
+  if (rec.SekolahID) { const sk = byId_(readSheet_('Sekolah'))[rec.SekolahID]; if (sk) rec.SekolahNama = sk.Nama; }   // pakai nama baku bila sekolah/dojo sudah ada (tanpa variasi huruf)
+  if (rec.DojoID) { const dj = byId_(readSheet_('Dojo'))[rec.DojoID]; if (dj) rec.DojoNama = dj.Nama; }
+  upsertRows_('Peserta', [rec]);
+  let kartu = 0, medali = false;
+  if (diff.Nama || diff.SekolahNama || diff.DojoNama) {
+    const evs = {}; readSheet_('IDCard').forEach(function (c) { if (c.RefTipe === 'peserta' && c.RefID === p.ID && c.Status === 'aktif') evs[c.EventID] = 1; });
+    Object.keys(evs).forEach(function (e) { try { const r = syncIdCards_(e, ctx.me.email); kartu += r.diperbarui; } catch (x) { console.warn('ID card: ' + x.message); } });
+    if (readSheet_('Hasil').some(function (h) { return h.PesertaID === p.ID; })) { rebuildMedali_(); medali = true; }
+  }
+  catat_(ctx, 'Peserta:' + p.ID, ('ubah ' + (p.Nama === rec.Nama ? rec.Nama : p.Nama + ' → ' + rec.Nama) + ': ' + kk.map(function (k) {
+    return (CEKP_LABEL[k] || k) + (CEKP_PRIBADI.indexOf(k) >= 0 ? '' : ' (' + clean_(diff[k][0], 30) + ' → ' + clean_(diff[k][1], 30) + ')');
+  }).join(', ')).slice(0, 280));
+  return ok_({ rec: rec, id: p.ID, diff: cekpUbahDiff_(diff).map(function (x) { return x.k; }), dampak: dampak, kartu: kartu, medali: medali }, 'Data ' + rec.Nama + ' diperbarui (' + kk.length + ' isian).' + (kartu ? ' ' + kartu + ' ID card ikut diperbarui.' : '') + (medali ? ' Klasemen medali dihitung ulang.' : ''));
+}

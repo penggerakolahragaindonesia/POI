@@ -1,5 +1,5 @@
 -- =====================================================================
--- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.3.8 (Pola Hybrid)
+-- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.4.0 (Pola Hybrid)
 -- ---------------------------------------------------------------------
 -- Cara pakai: Supabase → SQL Editor → New query → tempel SELURUH isi → Run.
 -- Aman dijalankan berulang kali (idempoten): tidak menghapus tabel/data.
@@ -984,7 +984,7 @@ begin
     hasil := hasil || jsonb_build_object(t, n);
   end loop;
   select jsonb_build_object('ver', "Ver", 'diperbarui', "Diperbarui") into snap from public."BootCache" where "Kunci" = 'pub';
-  return jsonb_build_object('versi', '5.3.8', 'tabel', hasil, 'snapshot', snap);
+  return jsonb_build_object('versi', '5.4.0', 'tabel', hasil, 'snapshot', snap);
 end $$;
 
 -- v5.2: ukuran database & penyimpanan (panel Sistem → Penyimpanan)
