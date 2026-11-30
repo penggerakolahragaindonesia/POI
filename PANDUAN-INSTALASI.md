@@ -1,6 +1,6 @@
 # Penggerak Olahraga Indonesia v5 — Panduan Instalasi & Operasional
 
-Versi 5.3.5. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
+Versi 5.3.6. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
 
 > Panduan interaktif (tombol salin nama & isi tiap berkas, centang kemajuan) tersedia sebagai halaman terpisah. Dokumen ini adalah versi lengkapnya.
 
@@ -67,7 +67,7 @@ penggerak-olahraga-v5/
 4. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** → izinkan akses (Lanjutan → Buka … (tidak aman) → Izinkan). Tunggu log `✅ Setup selesai.`
 5. **Catat kata sandi darurat** yang tampil sekali di log (`🔐 AKSES DARURAT`). Hilang? Jalankan `resetAksesDarurat`.
 6. **Deploy → Deployment baru → Aplikasi web** · Jalankan sebagai **Saya** · Akses **Siapa saja** → salin URL `/exec`.
-7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.3.5",…`
+7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.3.6",…`
 
 `setupAppEnvironment` aman dijalankan ulang: tidak menimpa rahasia, spreadsheet, atau data yang sudah ada.
 
@@ -119,7 +119,8 @@ penggerak-olahraga-v5/
 8. **Memeriksa akun yang sudah mendaftar** (Super Admin): **Akun Peserta** → filter *Sudah mendaftar* → **Atlet & berkas** untuk melihat semua atlet beserta pas foto, dokumen, dan bukti transfer akun itu. Setiap pembukaan tercatat di **Log**.
 9. **Template sertifikat** (Super Admin): **Template Sertifikat** → pilih kejuaraan → unggah gambar desain A4 (JPG/PNG). Nama, predikat, nomor, instansi, QR, dan nomor sertifikat **ditata & disimpan otomatis** di area kosong desain; cek lewat pilihan contoh *Asli: …* lalu **Uji PDF**. Detail dan kasus yang butuh penyesuaian manual: **PANDUAN-UPDATE-v5.2.md** bagian O.
 10. **Layar Tayang untuk TV/proyektor** (Super Admin & Operator Skor): **Skor Lapangan (FOP)** → **Tayangkan ke layar** → pilih event dan pilihan tayangan (semua partai Live, satu nomor, atau satu arena) → **Buka layar tayang** → seret jendela ke layar TV → tekan **F** untuk layar penuh. Layar hanya menampilkan skor dan hasil publik, tanpa menu admin. Tautannya juga bisa dibuka di komputer lain tanpa login. Rincian: `PANDUAN-UPDATE-v5.2.md` bagian P.
-11. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
+11. **Impor Hasil Resmi** (Super Admin & Operator Skor): **Impor Hasil Resmi** → pilih event → unggah berkas hasil (CSV/JSON; untuk Kejuaraan Shorinji Kempo Pelajar se-Jabodetabek 2026 sudah disiapkan `hasil-jbd26-simperkemi.csv`) → **Pindai** → periksa nama yang ditandai → **Terapkan ke event**. Podium, peringkat, nilai, dan klasemen medali terisi sekaligus (rincian di `PANDUAN-UPDATE-v5.2.md` bagian Q).
+12. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
 
 ---
 

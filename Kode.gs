@@ -545,6 +545,8 @@ const API = {
   'idcard.delete': { roles: PANITIA, fn: apiIdDelete_, write: true, audit: true },
   'idcard.photos': { roles: PANITIA, fn: apiIdPhotos_ },
   'podium.save':   { roles: ['super', 'pengisi'], fn: apiPodiumSave_, write: true, audit: true },
+  'hasil.imporPindai': { roles: ['super', 'pengisi'], fn: function (c, d) { return apiHasilImporPindai_(c, d); } },
+  'hasil.imporTerap':  { roles: ['super', 'pengisi'], fn: function (c, d) { return apiHasilImporTerap_(c, d); }, write: true, audit: true },
   'file.upload':   { roles: SEMUA, fn: apiFileUpload_ },
   'file.get':      { roles: ['super', 'pengecek', 'keuangan'], fn: apiFileGet_ },
   'file.thumbs':   { roles: ['super', 'pengecek', 'keuangan'], fn: apiFileThumbs_ },

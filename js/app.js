@@ -83,7 +83,7 @@ const KONFIG_OK = /^https:\/\/\S+\/exec$/.test(GAS_URL) && !/GANTI|XXXX/i.test(G
 const SBK = 'poi_sb', BOOTK = 'poi_boot5';
 const NET = { fly: {}, epoch: 0, drainT: 0, sbMati: false };
 const FN_BACA = { getBootstrap: 1, cekKeaslian: 1, findCertificates: 1 };
-const API_BACA = /^(auth\.me|admin\.(ver|load)|file\.(get|thumbs)|idcard\.photos|akun\.(info|rekap|berkas)|kwitansi\.data|sistem\.(status|cek)|rahasia\.status|migrasi\.pindai)$/;
+const API_BACA = /^(auth\.me|admin\.(ver|load)|file\.(get|thumbs)|idcard\.photos|akun\.(info|rekap|berkas)|kwitansi\.data|sistem\.(status|cek)|rahasia\.status|migrasi\.pindai|hasil\.imporPindai)$/;
 const AK_BACA = /^(load|idcards|idphotos|tagihan|kwitansi)$/;
 const isBaca = (fn, a) => !!(FN_BACA[fn] || (fn === 'api' && API_BACA.test(a[0])) || (fn === 'akunApi' && AK_BACA.test(a[0])));
 const jeda = ms => new Promise(r => setTimeout(r, ms));
@@ -4261,7 +4261,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.5';
+const FE_VER = '5.3.6';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -4744,6 +4744,217 @@ ACT.tySalin = el => {
   const u = $('#tyUrl'); if (!u) return; const c = S.ui.tyc; lsSet(TY_CFG, JSON.stringify(c));
   const ok = () => toast('Tautan layar disalin.', 'ok'), cad = () => { u.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Salin manual: tekan Ctrl+C.', ''); } };
   try { navigator.clipboard.writeText(u.value).then(ok, cad); } catch (e) { cad(); }
+};
+/* ══ v5.3.6 — IMPOR HASIL RESMI (mis. SIMPERKEMI "Detail Peraih Medali") ══
+ * Alur: pilih event → unggah berkas hasil (CSV/JSON) → Pindai (hanya menghitung rencana, belum menulis apa pun)
+ *       → periksa pencocokan nomor & atlet → Terapkan. Aman diulang: podium & skor nomor yang sama diganti, bukan digandakan.
+ * Kolom berkas: No; Jenis; Nomor; Kontingen; Nama; Babak1; Final; NilaiAkhir; Keterangan; Peringkat (pemisah ; , atau Tab).
+ * Medali hanya dari teks Keterangan "MEDALI EMAS/PERAK/PERUNGGU" — "PERINGKAT 3" tanpa medali tidak masuk klasemen medali.
+ */
+const IH_KOLOM = { no: ['no', 'nourut', 'nomorurut'], jenis: ['jenis', 'cabang'], nomor: ['nomor', 'namanomor', 'nomorpertandingan', 'kelas'], kontingen: ['kontingen', 'sekolah', 'asal', 'klub', 'sekolahklub'], nama: ['nama', 'namaatlet', 'atlet', 'namapeserta'], babak1: ['babak1', 'babak'], final: ['final'], akhir: ['nilaiakhir', 'akhir', 'nilai', 'total'], keterangan: ['keterangan', 'ket', 'medali'], peringkat: ['peringkat', 'rank', 'juara'] };
+const IH_MAKS = 2000;
+const IH_ST = { ok: ['ok', 'Cocok'], mirip: ['warn', 'Mirip — periksa'], ganda: ['bad', 'Nama kembar — pilih'], kosong: ['bad', 'Tidak ditemukan'], baru: ['up', 'Atlet baru'], manual: ['gold', 'Dipilih'], lewati: ['gray', 'Dilewati'] };
+const IH_MD = { 1: ['gold', 'Emas'], 2: ['gray', 'Perak'], 3: ['warn', 'Perunggu'] };
+const ihNormKey = k => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+S.ih = null;
+
+/** Urai teks CSV (pemisah ; , atau Tab; kutip ganda; BOM) menjadi larik baris. */
+function ihCsv(t) {
+  t = String(t || '').replace(/^﻿/, '');
+  const first = t.split(/\r?\n/, 1)[0] || '', n = c => first.split(c).length - 1;
+  const sep = n(';') >= n(',') && n(';') >= n('\t') ? ';' : n('\t') > n(',') ? '\t' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(x => x !== '')) rows.push(row); row = []; }
+    else cell += c;
+  }
+  row.push(cell); if (row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+/** Ubah satu objek bebas (kunci apa pun yang mirip) menjadi baris baku. */
+function ihPetakan(o) {
+  const idx = {}; Object.keys(o).forEach(k => { const nk = ihNormKey(k); Object.keys(IH_KOLOM).forEach(f => { if (idx[f] === undefined && IH_KOLOM[f].indexOf(nk) >= 0) idx[f] = k; }); });
+  const g = f => idx[f] === undefined || o[idx[f]] == null ? '' : String(o[idx[f]]).trim();
+  return { no: Number(g('no')), jenis: g('jenis'), nomor: g('nomor'), kontingen: g('kontingen'), nama: g('nama'), babak1: g('babak1'), final: g('final'), akhir: g('akhir'), keterangan: g('keterangan'), peringkat: Number(g('peringkat')) || 0 };
+}
+/** Teks berkas (CSV atau JSON) → {rows, nomor}. Melempar Error berpesan jelas bila format tidak dikenali. */
+function ihBaca(text) {
+  const s = String(text || '').replace(/^﻿/, '').trim(); if (!s) throw new Error('Berkas kosong.');
+  let arr;
+  if (/^[\[{]/.test(s)) { let j; try { j = JSON.parse(s); } catch (e) { throw new Error('JSON tidak valid: ' + e.message); } arr = Array.isArray(j) ? j : (j.hasil || j.rows || j.data || []); }
+  else {
+    const r = ihCsv(s); if (r.length < 2) throw new Error('Tidak ada baris data di bawah judul kolom.');
+    const h = r[0]; arr = r.slice(1).map(c => { const o = {}; h.forEach((k, i) => { o[k] = c[i]; }); return o; });
+  }
+  if (!Array.isArray(arr) || !arr.length) throw new Error('Tidak ada baris hasil di berkas.');
+  const rows = arr.map(ihPetakan).filter(r => r.no > 0 && r.nama && r.nomor);
+  if (!rows.length) throw new Error('Kolom wajib tidak ditemukan. Berkas harus memuat kolom No, Nomor, dan Nama.');
+  if (rows.length > IH_MAKS) throw new Error('Terlalu banyak baris (' + rows.length + '). Maksimal ' + IH_MAKS + ' per impor — pecah berkas per jenjang.');
+  return { rows, nomor: new Set(rows.map(r => r.no)).size };
+}
+
+/* ── Rute & menu ── */
+ROUTES['a-imporhasil'] = {
+  admin: true, roles: ['super', 'pengisi'], title: 'Impor Hasil Resmi',
+  render(el) {
+    if (!S.ih) S.ih = { ev: (activeEvent() || {}).ID || '', rows: [], nomor: 0, fn: '', plan: null, pilih: { nomor: {}, atlet: {} }, auto: {}, buatBaru: false, fl: 'masalah', open: {}, hasil: null, err: '' };
+    el.innerHTML = '<div class="adm-h"><div><h1>Impor hasil resmi</h1><div class="muted">Masukkan hasil &amp; medali resmi dari panitia (mis. SIMPERKEMI) sekaligus ke event: podium, peringkat, nilai, dan klasemen medali dihitung ulang otomatis.</div></div></div><div id="ihMain"></div>';
+    ihMain();
+  }
+};
+if (!ADM_MENU.some(m => m[0] === 'a-imporhasil')) { const i = ADM_MENU.findIndex(m => m[0] === 'a-jadwal'); ADM_MENU.splice(i < 0 ? ADM_MENU.length : i + 1, 0, ['a-imporhasil', 'Impor Hasil Resmi', 'cloud-arrow-up', ['super', 'pengisi']]); }
+
+/* ── Tampilan ── */
+function ihMain() {
+  const m = $('#ihMain'), s = S.ih; if (!m || !s || S.view !== 'a-imporhasil') return;
+  m.innerHTML = '<div id="ihL1">' + ihLangkah1() + '</div><div id="ihPlan">' + (s.plan ? ihPlan() : '') + '</div><div id="ihRes">' + (s.hasil ? ihHasil() : '') + '</div>';
+}
+function ihLangkah1() {
+  const s = S.ih, ada = s.rows.length;
+  return '<section class="card-sk" style="margin-bottom:16px"><h2 style="font-size:18px;margin:0 0 10px">1. Pilih event &amp; berkas hasil</h2>' +
+    '<div class="grid g2"><div class="fld"><label for="ihEv">Event tujuan</label><select id="ihEv" class="in" data-ch="ihEv">' + selOpts(evOpts(), s.ev, 'Pilih event') + '</select></div>' +
+    '<div class="fld"><label for="ihFile">Berkas hasil (CSV atau JSON)</label><input id="ihFile" class="in" type="file" accept=".csv,.json,.txt,text/csv,application/json,text/plain" data-ch="ihFile"></div></div>' +
+    (s.err ? '<div class="box-soft" style="border-left:4px solid var(--danger);margin:8px 0">' + ic('exclamation-triangle') + ' ' + esc(s.err) + '</div>' : '') +
+    (ada ? '<div style="margin:8px 0">' + '<span class="pill pill-ok">' + ic('file-earmark-check') + ' ' + esc(s.fn || 'Teks tempelan') + '</span> <span class="pill pill-gray">' + ada + ' baris • ' + s.nomor + ' nomor</span></div>' : '') +
+    '<details style="margin:8px 0"><summary class="muted" style="cursor:pointer">Atau tempel teks hasil di sini</summary><textarea id="ihTxt" class="in" rows="5" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px" placeholder="No;Jenis;Nomor;Kontingen;Nama;Babak1;Final;NilaiAkhir;Keterangan;Peringkat"></textarea><button class="btn-sk btn-ghost btn-sm" style="margin-top:6px" data-act="ihTempel">' + ic('clipboard-check') + ' Baca teks</button></details>' +
+    '<label class="chk" style="margin:10px 0"><input type="checkbox" data-ch="ihBaru"' + (s.buatBaru ? ' checked' : '') + '><span><b>Buat atlet baru bila tidak ditemukan di event ini</b><br><small class="muted">Atlet baru otomatis terdaftar (disetujui) pada nomornya. Biarkan mati bila Anda ingin mencocokkan satu per satu.</small></span></label>' +
+    '<div class="adm-actions"><button class="btn-sk btn-navy" data-act="ihPindai"' + (ada && s.ev ? '' : ' disabled') + '>' + ic('search') + ' Pindai (belum menulis apa pun)</button><button class="btn-sk btn-ghost" data-act="ihContoh">' + ic('download') + ' Unduh contoh format</button></div>' +
+    '<div class="box-soft" style="margin-top:12px"><b>Catatan penting</b><ul style="margin:6px 0 0;padding-left:20px"><li>Medali hanya diambil dari kolom Keterangan berbunyi <i>MEDALI EMAS / PERAK / PERUNGGU</i>. Baris “PERINGKAT n” tetap disimpan sebagai peringkat tetapi tidak dihitung sebagai medali.</li><li>Podium nomor yang sudah punya hasil <b>diganti</b> oleh hasil impor. Mengimpor berkas yang sama dua kali aman (tidak ada data ganda).</li><li>Nama atlet dicocokkan dengan atlet terdaftar di event; yang mirip ditandai agar Anda periksa.</li></ul></div></section>';
+}
+function ihAnggotaList(n) { const o = []; n.entri.forEach(e => e.anggota.forEach(a => o.push(a))); return o; }
+function ihPerlu(n) { return ihAnggotaList(n).filter(a => a.status === 'mirip' || a.status === 'ganda' || a.status === 'kosong').length; }
+function ihHitung() {
+  const r = { nomor: 0, entri: 0, ok: 0, mirip: 0, ganda: 0, kosong: 0, baru: 0, manual: 0, lewati: 0, nomorBaru: 0, nomorCocok: 0, medali: 0, hasil: 0, dilewati: 0 };
+  S.ih.plan.nomor.forEach(n => {
+    r.nomor++; if (n.cara === 'baru') r.nomorBaru++; else r.nomorCocok++;
+    n.entri.forEach(e => {
+      r.entri++; let siap = false;
+      e.anggota.forEach(a => { r[a.status] = (r[a.status] || 0) + 1; if (a.status === 'ok' || a.status === 'mirip' || a.status === 'manual' || a.status === 'baru') siap = true; });
+      if (siap) { r.hasil++; if (e.medali) r.medali++; } else r.dilewati++;
+    });
+  });
+  return r;
+}
+function ihKpi() {
+  const r = ihHitung(), k = (l, v, sub) => '<div class="kpi"><small>' + l + '</small><b>' + v + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  return '<div class="kpis" style="margin:0 0 14px">' + k('Nomor', r.nomor, r.nomorCocok + ' cocok • ' + r.nomorBaru + ' baru') + k('Entri hasil', r.entri, r.medali + ' bermedali') + k('Atlet cocok', r.ok + r.manual) + k('Perlu dicek', r.mirip + r.ganda + r.kosong) + k('Atlet baru', r.baru) + k('Dilewati', r.lewati) + '</div>';
+}
+function ihPlan() {
+  const s = S.ih, p = s.plan, perlu = p.nomor.filter(n => ihPerlu(n) > 0), tampil = s.fl === 'semua' ? p.nomor : perlu;
+  return '<section class="card-sk" style="margin-bottom:16px"><h2 style="font-size:18px;margin:0 0 10px">2. Periksa pencocokan — <span class="muted">' + esc(p.event.Nama) + '</span></h2><div id="ihKpi">' + ihKpi() + '</div>' +
+    '<div class="seg" style="margin-bottom:12px"><button class="' + (s.fl === 'masalah' ? 'on' : '') + '" data-act="ihFl" data-v="masalah">Perlu dicek (' + perlu.length + ')</button><button class="' + (s.fl === 'semua' ? 'on' : '') + '" data-act="ihFl" data-v="semua">Semua nomor (' + p.nomor.length + ')</button></div>' +
+    '<div id="ihList">' + (tampil.length ? tampil.map(ihNomor).join('') : empty('check2-circle', 'Semua nama sudah cocok. Tidak ada yang perlu diperiksa — lanjut ke Terapkan.')) + '</div>' +
+    '<div class="ih-bar" id="ihBar">' + ihBar() + '</div></section>';
+}
+function ihBar() {
+  const r = ihHitung(), lewat = r.ganda + r.kosong;
+  return '<div class="ih-bar-t"><b>Siap diterapkan:</b> ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali' + (r.nomorBaru ? ' • ' + r.nomorBaru + ' nomor baru' : '') + (r.baru ? ' • ' + r.baru + ' atlet baru' : '') + (lewat ? ' <span class="pill pill-bad">' + lewat + ' nama belum dipasangkan — akan dilewati</span>' : '') + '</div><button class="btn-sk btn-red" data-act="ihTerap">' + ic('check-lg') + ' Terapkan ke event</button>';
+}
+function ihNomor(n) {
+  const s = S.ih, open = !!s.open[n.no], pr = ihPerlu(n);
+  const cara = n.cara === 'baru' ? '<span class="pill pill-warn">Nomor baru</span>' : n.cara === 'pilih' ? '<span class="pill pill-gold">Nomor dipilih</span> ' + esc(n.kategoriNama) : '<span class="pill pill-ok">Cocok</span> ' + esc(n.kategoriNama);
+  return '<article class="ih-n" id="ihN-' + esc(n.no) + '"><button class="ih-h" data-act="ihTog" data-no="' + esc(n.no) + '" aria-expanded="' + open + '">' + ic(open ? 'chevron-down' : 'chevron-right') + '<span class="ih-no">No. ' + esc(n.no) + '</span><span class="ih-nm"><b>' + esc(n.nama) + '</b><small>' + cara + '</small></span><span class="ih-c">' + n.entri.length + ' entri' + (pr ? ' <span class="pill pill-warn">' + pr + ' cek</span>' : '') + '</span></button>' + (open ? '<div class="ih-b">' + ihNomorBody(n) + '</div>' : '') + '</article>';
+}
+function ihNomorBody(n) {
+  const s = S.ih, ov = s.pilih.nomor[n.no] || '';
+  const opsi = [['', 'Otomatis (' + (n.cara === 'baru' ? 'buat nomor baru' : n.kategoriNama || 'cocokkan') + ')']].concat(n.opsi.map(o => [o.id, o.nama]), [['+', 'Buat sebagai nomor baru']]);
+  return '<div class="fld" style="max-width:520px"><label for="ihNo' + esc(n.no) + '">Masukkan ke nomor</label><select id="ihNo' + esc(n.no) + '" class="in" data-ch="ihN" data-no="' + esc(n.no) + '">' + selOpts(opsi, ov, '') + '</select></div>' +
+    '<div class="tbl-scroll"><table class="t rt"><thead><tr><th>#</th><th>Kontingen</th><th>Atlet (dari berkas) &amp; pencocokan</th><th class="r">Nilai</th></tr></thead><tbody>' + n.entri.map(e => ihEntri(n, e)).join('') + '</tbody></table></div>';
+}
+function ihEntri(n, e) {
+  const md = e.medali ? '<span class="pill pill-' + IH_MD[e.medali][0] + '">' + IH_MD[e.medali][1] + '</span>' : '<span class="muted" style="font-size:12px">' + esc(e.ket || '') + '</span>';
+  const nilai = '<b class="tab-num">' + esc(e.akhir || '—') + '</b>' + (e.babak1 || (e.final && e.final !== e.akhir) ? '<div class="muted tab-num" style="font-size:12px">' + esc([e.babak1, e.final].filter(Boolean).join(' / ')) + '</div>' : '');
+  return '<tr><td data-l="#"><b>' + (e.rank || '—') + '</b><div>' + md + '</div></td><td data-l="Kontingen">' + esc(e.kontingen) + '</td><td data-l="Atlet">' + e.anggota.map(a => ihAnggota(n, a)).join('') + '</td><td data-l="Nilai" class="r">' + nilai + '</td></tr>';
+}
+function ihAnggota(n, a) {
+  const st = IH_ST[a.status] || ['gray', a.status], ov = S.ih.pilih.atlet[a.key] || '';
+  const cur = a.id ? (a.kandidat.find(k => k.id === a.id) || { nama: a.id, sekolah: '' }) : null;
+  const opts = [['', 'Otomatis']].concat(a.kandidat.map(k => [k.id, k.nama + ' — ' + (k.sekolah || '?') + ' (' + k.s + '%)']), [['-', 'Lewati (jangan masukkan)'], ['+', 'Buat atlet baru']]);
+  return '<div class="ih-a"><div><span class="pill pill-' + st[0] + '">' + st[1] + '</span> <b>' + esc(a.polos) + '</b>' + (a.sabuk ? ' <small class="muted">(' + esc(a.sabuk) + ')</small>' : '') + (cur ? '<div class="muted" style="font-size:12px">→ ' + esc(cur.nama) + (cur.sekolah ? ' • ' + esc(cur.sekolah) : '') + '</div>' : '') + '</div>' +
+    (a.status === 'ok' && !ov ? '' : '<select class="in ih-sel" data-ch="ihA" data-no="' + esc(n.no) + '" data-key="' + esc(a.key) + '" aria-label="Pasangkan ' + esc(a.polos) + '">' + selOpts(opts, ov, '') + '</select>') + '</div>';
+}
+function ihHasil() {
+  const h = S.ih.hasil, k = (l, v) => '<div class="kpi"><small>' + l + '</small><b>' + v + '</b></div>';
+  return '<section class="card-sk" style="margin-bottom:16px;border-left:4px solid var(--ok-fg)"><h2 style="font-size:18px;margin:0 0 10px">' + ic('patch-check') + ' Hasil resmi sudah masuk ke sistem</h2><div class="kpis" style="margin:0 0 12px">' + k('Nomor', h.nomor) + k('Emas', h.medali[1]) + k('Perak', h.medali[2]) + k('Perunggu', h.medali[3]) + k('Hasil lengkap', h.hasilLengkap) + k('Atlet baru', h.atletBaru) + k('Nomor baru', h.nomorBaru) + '</div>' +
+    (h.peringatan && h.peringatan.length ? '<div class="box-soft"><b>Perlu perhatian (' + h.peringatan.length + (h.dilewati ? ' dari ' + h.dilewati + ' entri dilewati' : '') + ')</b><ul style="margin:6px 0 0;padding-left:20px">' + h.peringatan.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
+    '<p class="muted" style="margin:10px 0">Klasemen medali dan podium sudah dihitung ulang. Halaman publik ikut berubah dalam beberapa detik.</p><div class="adm-actions"><button class="btn-sk btn-navy" data-act="ihLihat">' + ic('trophy') + ' Lihat klasemen medali</button><button class="btn-sk btn-ghost" data-act="ihUlang">' + ic('arrow-repeat') + ' Pindai ulang</button></div></section>';
+}
+
+/* ── Aksi ── */
+function ihBody() { const s = S.ih; return { eventId: s.ev, rows: s.rows, pilih: s.pilih, opsi: { buatBaru: s.buatBaru } }; }
+function ihTerima(r) {
+  const s = S.ih; s.plan = r; s.auto = {};
+  r.nomor.forEach(n => n.entri.forEach(e => e.anggota.forEach(a => { if (!s.pilih.atlet[a.key]) s.auto[a.key] = { status: a.status, id: a.id }; })));
+}
+async function ihPindai(btn) {
+  const s = S.ih; if (!s.ev) { toast('Pilih event tujuan dulu.', 'bad'); return false; } if (!s.rows.length) { toast('Pilih berkas hasil dulu.', 'bad'); return false; }
+  const done = btn ? busy(btn, 'Memindai…') : null; let ok = false;
+  try { const r = await api('hasil.imporPindai', ihBody()); if (!r.success) throw new Error(r.message || 'Pindai gagal.'); ihTerima(r.data); s.hasil = null; ok = true; }
+  catch (e) { toast(e.message, 'bad'); }
+  finally { if (done) done(); }
+  if (ok) { const l = $('#ihPlan'); if (l) l.innerHTML = ihPlan(); const r2 = $('#ihRes'); if (r2) r2.innerHTML = ''; const f = $('#ihPlan'); if (f && btn) f.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  return ok;
+}
+function ihMuatTeks(teks, nama) {
+  const s = S.ih;
+  try { const b = ihBaca(teks); s.rows = b.rows; s.nomor = b.nomor; s.fn = nama || ''; s.err = ''; s.plan = null; s.hasil = null; s.pilih = { nomor: {}, atlet: {} }; s.open = {}; }
+  catch (e) { s.rows = []; s.nomor = 0; s.fn = ''; s.err = e.message; s.plan = null; }
+  const l = $('#ihL1'); if (l) l.innerHTML = ihLangkah1(); const p = $('#ihPlan'); if (p) p.innerHTML = ''; const r = $('#ihRes'); if (r) r.innerHTML = '';
+}
+INP.ihEv = el => { const s = S.ih; s.ev = el.value; s.plan = null; s.hasil = null; s.pilih = { nomor: {}, atlet: {} }; s.open = {}; ihMain(); };
+INP.ihFile = el => {
+  const f = el.files && el.files[0]; if (!f) return;
+  if (f.size > 4 * 1024 * 1024) { S.ih.err = 'Berkas terlalu besar (maks. 4 MB).'; ihMain(); return; }
+  const fr = new FileReader(); fr.onload = () => ihMuatTeks(String(fr.result || ''), f.name); fr.onerror = () => { S.ih.err = 'Gagal membaca berkas.'; ihMain(); }; fr.readAsText(f, 'utf-8');
+};
+ACT.ihTempel = () => { const t = $('#ihTxt'); if (!t || !t.value.trim()) { toast('Tempel teks hasil dulu.', 'bad'); return; } ihMuatTeks(t.value, ''); };
+INP.ihBaru = el => { const s = S.ih; s.buatBaru = el.checked; if (s.plan) ihPindai(); };
+ACT.ihPindai = el => ihPindai(el);
+ACT.ihUlang = el => ihPindai(el);
+ACT.ihFl = el => { S.ih.fl = el.dataset.v; const p = $('#ihPlan'); if (p) p.innerHTML = ihPlan(); };
+ACT.ihTog = el => {
+  const s = S.ih, no = el.dataset.no, n = s.plan.nomor.find(x => String(x.no) === String(no)); if (!n) return;
+  s.open[no] = !s.open[no]; const a = $('#ihN-' + no); if (a) { a.outerHTML = ihNomor(n); const b = $('#ihN-' + no + ' .ih-h'); if (b) b.focus(); }
+};
+function ihRefresh(no, fokusKey) {
+  const s = S.ih, n = s.plan.nomor.find(x => String(x.no) === String(no)), a = $('#ihN-' + no);
+  if (n && a) { a.outerHTML = ihNomor(n); if (fokusKey) { const f = $('#ihN-' + no + ' [data-key="' + fokusKey + '"]'); if (f) f.focus(); } }
+  const k = $('#ihKpi'); if (k) k.innerHTML = ihKpi(); const b = $('#ihBar'); if (b) b.innerHTML = ihBar();
+}
+INP.ihA = el => {
+  const s = S.ih, no = el.dataset.no, key = el.dataset.key, v = el.value, n = s.plan.nomor.find(x => String(x.no) === String(no)); if (!n) return;
+  let a = null; n.entri.forEach(e => e.anggota.forEach(x => { if (x.key === key) a = x; })); if (!a) return;
+  if (v) s.pilih.atlet[key] = v; else delete s.pilih.atlet[key];
+  if (v === '-') { a.status = 'lewati'; a.id = ''; } else if (v === '+') { a.status = 'baru'; a.id = ''; } else if (v) { a.status = 'manual'; a.id = v; }
+  else if (s.auto[key]) { a.status = s.auto[key].status; a.id = s.auto[key].id; }
+  else { ihPindai(); return; }
+  ihRefresh(no, key);
+};
+INP.ihN = async el => {
+  const s = S.ih, no = el.dataset.no; if (el.value) s.pilih.nomor[no] = el.value; else delete s.pilih.nomor[no];
+  if (await ihPindai()) ihRefresh(no);
+};
+ACT.ihTerap = el => {
+  const s = S.ih, r = ihHitung(), lewat = r.ganda + r.kosong, ev = (evOpts().find(o => o[0] === s.ev) || [0, s.ev])[1];
+  confirmBox('Terapkan hasil resmi ke “' + ev + '”? ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali. Podium & skor pada nomor-nomor ini akan DIGANTI oleh hasil impor' + (r.nomorBaru ? '; ' + r.nomorBaru + ' nomor baru dibuat' : '') + (r.baru ? '; ' + r.baru + ' atlet baru dibuat' : '') + (lewat ? '; ' + lewat + ' nama belum dipasangkan dilewati' : '') + '. Aman diulang.', async () => {
+    const d = busy(el, 'Menerapkan…');
+    try {
+      const x = await api('hasil.imporTerap', ihBody()); if (!x.success) throw new Error(x.message || 'Gagal menerapkan.');
+      s.hasil = x.data; s.plan = null; s.auto = {}; s.open = {}; s.pilih = { nomor: {}, atlet: {} };
+      try { await reloadAdmin(true); } catch (e) {}
+      toast('Hasil resmi diimpor: ' + x.data.nomor + ' nomor, ' + x.data.entriMedali + ' medali.', 'ok');
+      ihMain(); const rr = $('#ihRes'); if (rr) rr.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (e) { toast(e.message, 'bad'); } finally { d(); }
+  }, 'Ya, terapkan', false);
+};
+ACT.ihLihat = () => navigateTo('klasemen', {});
+ACT.ihContoh = () => {
+  const csv = '﻿No;Jenis;Nomor;Kontingen;Nama;Babak1;Final;NilaiAkhir;Keterangan;Peringkat\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 01;Budi Santoso (6 KYU);;262;262;MEDALI EMAS (JUARA 1);1\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 02;Andi Pratama (7 KYU);;258;258;MEDALI PERAK (JUARA 2);2\r\n2;Embu;Embu Berpasangan Kyu 6 - Kyu 5 (Kelas 3 - 4 SD);SDN Contoh 01;Sari Dewi / Rina Putri;;240;240;MEDALI EMAS (JUARA 1);1\r\n';
+  saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'contoh-impor-hasil.csv');
 };
 
 init();

@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.5 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.6 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -19,6 +19,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 8 | **Logo & Identitas** — pustaka logo, pilih logo untuk ID card, sertifikat, invoice/kwitansi, buku acara (bisa berbeda per kejuaraan) | **Logo & Identitas** — Super Admin |
 | 9 | **Dashboard penyimpanan** — database Supabase, Google Drive, sel spreadsheet | **Penyimpanan** — Super Admin |
 | 10 | **Layar Tayang** (v5.3.5) — skor & hasil di TV/proyektor tanpa tampilan admin | **Skor Lapangan (FOP)** → **Tayangkan ke layar** — Super Admin & Operator Skor |
+| 11 | **Impor Hasil Resmi** (v5.3.6) — masukkan hasil & medali resmi dari panitia (mis. SIMPERKEMI) sekaligus: podium, peringkat, nilai, klasemen medali | **Impor Hasil Resmi** — Super Admin & Operator Skor |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -716,3 +717,86 @@ Pengaturan lain: **Tema** (*Gelap* disarankan untuk TV, *Terang* untuk ruangan s
 | Layar TV menampilkan tema terang padahal diatur gelap | Tombol **T** ditekan; tema diatur ulang lewat tautan (`tema=gelap`) |
 | Layar jadi gelap/tidur sendiri | Pengaturan daya komputer/TV → matikan mode tidur layar selama acara |
 | Galat "undefined: No. KTA …" masih muncul | Tampilan masih versi lama → langkah 3, lalu Ctrl+Shift+R di perangkat peserta |
+
+
+---
+
+## Q. v5.3.6 — Impor Hasil Resmi (SIMPERKEMI "Detail Peraih Medali")
+
+### 1. Untuk apa
+Hasil resmi dari panitia (PDF **GMS SIMPERKEMI — Detail Peraih Medali**) biasanya sudah jadi sebelum atau sesudah acara. Mengetik ulang 300 baris ke podium satu per satu rawan salah. Menu **Impor Hasil Resmi** memasukkan semuanya sekaligus: **podium emas/perak/perunggu, peringkat, nilai (Babak 1 / Final / Nilai Akhir), dan klasemen medali** (per atlet, dojo, dan sekolah) terhitung ulang otomatis.
+
+**Siapa:** **Super Admin** dan **Operator Skor**. Menu: **Impor Hasil Resmi** (di bawah **Jadwal Partai**).
+
+> **Data Kejuaraan Shorinji Kempo Pelajar se-Jabodetabek 2026 sudah disiapkan.** PDF "Detail Peraih Medali" (53 nomor, 302 baris) sudah dibaca dan disimpan sebagai berkas **`hasil-jbd26-simperkemi.csv`** (juga `.json`) yang ikut di paket update. Jumlah medalinya sama dengan PDF: **53 emas, 52 perak, 52 perunggu**. Anda tinggal mengunggahnya di menu ini.
+
+### 2. Langkah memakai
+1. Buka **Impor Hasil Resmi**. Pilih **Event tujuan** (mis. *Kejuaraan Shorinji Kempo Pelajar se-Jabodetabek 2026*).
+2. **Berkas hasil** → pilih `hasil-jbd26-simperkemi.csv`. Muncul tanda **302 baris • 53 nomor**.
+3. Pilih apakah atlet yang belum ada di event boleh **dibuat otomatis**:
+   - **Dicentang** (disarankan bila peserta event ini belum dimasukkan ke sistem): atlet yang tidak ditemukan dibuat sebagai atlet baru, **otomatis terdaftar (disetujui)** pada nomornya, lengkap dengan sekolahnya.
+   - **Tidak dicentang**: hanya atlet yang sudah terdaftar yang dipasangkan; sisanya **dilewati**.
+4. Klik **Pindai (belum menulis apa pun)**. Sistem hanya menghitung rencana dan menampilkan:
+   - **Nomor** — berapa yang cocok dengan nomor yang sudah ada dan berapa yang akan dibuat sebagai nomor baru;
+   - **Atlet cocok / Perlu dicek / Atlet baru / Dilewati**.
+5. Buka tab **Perlu dicek** dan periksa nomor yang ditandai. Untuk tiap nama tersedia pilihan:
+   - **Otomatis** (pilihan sistem), atau salah satu **kandidat** atlet yang mirip (lengkap dengan sekolah dan persen kemiripan),
+   - **Lewati** (jangan dimasukkan), atau **Buat atlet baru**.
+   Di tiap nomor juga ada pilihan **Masukkan ke nomor** bila pencocokan nomor otomatis salah.
+6. Klik **Terapkan ke event** → baca ringkasannya → **Ya, terapkan**. Selesai: muncul rekap emas/perak/perunggu, jumlah hasil lengkap, atlet baru, dan nomor baru. Tombol **Lihat klasemen medali** membuka halaman publik.
+
+**Aman diulang.** Menerapkan berkas yang sama dua kali **tidak menggandakan** apa pun: hasil dan skor pada nomor yang sama diganti, atlet/sekolah/nomor yang sudah dibuat dikenali lagi.
+
+### 3. Aturan yang dipakai (harap dibaca)
+
+| Hal | Perlakuan |
+|-----|-----------|
+| **Medali** | Hanya dari kolom *Keterangan* berbunyi **MEDALI EMAS / PERAK / PERUNGGU**. Baris **"PERINGKAT 3"** (tanpa kata medali) tetap tersimpan sebagai peringkat tetapi **tidak masuk klasemen medali**, sesuai PDF. |
+| **Podium nomor** | Hanya peraih medali yang masuk **Podium**. Peringkat 4 dan seterusnya tersimpan di **Skor** (halaman nomor publik menampilkan peringkat, Babak 1, Final, dan nilai akhir). |
+| **Nomor Randori** | Hanya podium (tidak ada skor), sesuai PDF. |
+| **Tim (Embu Berpasangan / Beregu)** | Semua anggota tim mendapat medali yang sama; di klasemen medali dihitung **satu medali per tim**. Nama anggota di berkas dipisah ` / `. |
+| **Pencocokan nomor** | Berdasarkan jenis, putra/putri, kelompok (Kelas 1–2 SD, 3–4 SD, 5–6 SD, SMP, SMA), kyu, dan kelas berat. Nomor PDF yang menggabungkan beberapa kelompok (mis. *Embu Beregu Kelas 3–6 SD*) atau kyu yang tidak ada di sistem dibuat sebagai **nomor baru** dengan kode `KAT-<kode event>-H<nomor>`. |
+| **Pencocokan atlet** | Nama dibandingkan tanpa tanda kurung/sabuk, huruf besar-kecil, dan urutan kata; nama sekolah disamakan (**SDN** = **SD Negeri**, dst.). **Cocok** = sama persis; **Mirip** = hampir sama (mis. *Muhamad* ↔ *Muhammad*) → sistem memilihkan tetapi **periksa**; **Nama kembar** = nama & sekolah sama pada dua atlet → **tidak ditebak**, harus Anda pilih (bila dibiarkan, entri dilewati dan muncul peringatan). |
+| **Podium yang sudah ada** | Podium nomor yang ikut diimpor **diganti** hasil impor. Nomor yang tidak ada di berkas tidak disentuh. |
+| **Nilai** | Disimpan apa adanya (mis. `258/152/86`, `260/158/86/54 (W)`); angka pertama dipakai untuk peringkat. Bila Anda membuka lagi nomor itu di FOP dan menyimpan ulang, peringkat dihitung ulang dari nilai oleh sistem. |
+
+### 4. Format berkas (bila membuat sendiri)
+CSV (pemisah `;` `,` atau Tab; boleh ber-BOM dan berkutip) atau JSON dengan kolom:
+
+| Kolom | Isi |
+|-------|-----|
+| `No` | nomor urut pertandingan di berkas (angka) |
+| `Jenis` | `Embu` atau `Randori` |
+| `Nomor` | nama nomor, mis. `Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD)` |
+| `Kontingen` | sekolah/klub |
+| `Nama` | nama atlet (tim: nama dipisah ` / `); tanda kurung `(6 KYU)` / `(Minarai)` dibaca sebagai sabuk |
+| `Babak1` · `Final` · `NilaiAkhir` | nilai (boleh kosong) |
+| `Keterangan` | mis. `MEDALI EMAS (JUARA 1)`, `PERINGKAT 4` |
+| `Peringkat` | angka |
+
+Tombol **Unduh contoh format** memberi berkas contoh. Maksimal 2.000 baris per impor.
+
+### 5. Hal yang perlu diketahui
+- **Impor ini berjalan di panel admin Anda**, bukan di server pembuat paket. Hasil baru masuk ke sistem **setelah Anda menjalankan langkah 2 di atas** pada situs Anda sendiri.
+- **Pindai tidak menulis apa pun.** Bila ragu, pindai dulu dan periksa.
+- Nama atlet yang salah ketik parah (kemiripan di bawah ±88%) tidak dianggap mirip → muncul sebagai **Tidak ditemukan**; pilih **Buat atlet baru** atau **Lewati**.
+- Atlet yang dibuat otomatis hanya memuat **nama, sekolah, sabuk, dan jenjang**. Lengkapi NIK/NISN/tanggal lahir di **Data Master** bila diperlukan (mis. untuk sertifikat).
+- Setelah impor, **E-Sertifikat → Terbitkan** dapat langsung dipakai untuk peraih medali.
+- Tidak ada perubahan pada Google Sheets (struktur) maupun SQL Supabase; sheet dan kolom yang dipakai sudah ada.
+
+### 6. Cara update dari 5.3.5
+1. **Supabase**: tidak ada perubahan SQL.
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`), lalu **Terapkan → Kelola deployment → ✏ → Versi baru**. `?action=ping` harus `"versi":"5.3.6"`.
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, dan `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+4. Uji: buka **Impor Hasil Resmi** → pilih event → unggah `hasil-jbd26-simperkemi.csv` → **Pindai**. Harus muncul **53 nomor** dan **302 baris**. Lanjutkan ke **Terapkan** bila rencananya sudah benar.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Menu **Impor Hasil Resmi** tidak ada | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R. Menu hanya untuk Super Admin dan Operator Skor |
+| "Aksi tidak dikenal" saat **Pindai** | Backend belum diperbarui → ganti `Kode.gs` dan `Fitur52.gs`, lalu **Versi baru** |
+| "Kolom wajib tidak ditemukan" | Judul kolom tidak memuat `No`, `Nomor`, dan `Nama`. Pakai berkas contoh |
+| Tombol **Pindai** tidak bisa diklik | Event belum dipilih atau berkas belum dibaca |
+| Banyak nama **Tidak ditemukan** | Peserta event belum dimasukkan ke sistem → centang **Buat atlet baru bila tidak ditemukan**, atau impor biodata dulu |
+| Satu nama muncul **Nama kembar** | Dua atlet bernama sama di sekolah sama → pilih yang benar di daftar, atau **Lewati** |
+| Medali berlebih/kurang dibanding PDF | Periksa baris dengan keterangan **PERINGKAT 3** (bukan medali) dan entri yang **dilewati** di rekap hasil |
+| Podium lama hilang | Disengaja: podium nomor yang diimpor diganti. Impor ulang berkas yang benar untuk mengembalikannya |
