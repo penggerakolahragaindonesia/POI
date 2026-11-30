@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.4 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.5 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -18,6 +18,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 7 | **Pembayaran Lynk.id** — webhook otomatis menandai tagihan lunas + kwitansi | **Pembayaran Lynk.id** — Super Admin & Keuangan |
 | 8 | **Logo & Identitas** — pustaka logo, pilih logo untuk ID card, sertifikat, invoice/kwitansi, buku acara (bisa berbeda per kejuaraan) | **Logo & Identitas** — Super Admin |
 | 9 | **Dashboard penyimpanan** — database Supabase, Google Drive, sel spreadsheet | **Penyimpanan** — Super Admin |
+| 10 | **Layar Tayang** (v5.3.5) — skor & hasil di TV/proyektor tanpa tampilan admin | **Skor Lapangan (FOP)** → **Tayangkan ke layar** — Super Admin & Operator Skor |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -631,3 +632,87 @@ Sistem tetap menata dan menampilkan pratinjau, tetapi menunggu Anda memeriksa la
 | Daftar **Asli: …** tidak ada | Belum ada e-sertifikat terbit untuk kejuaraan itu → **E-Sertifikat → Terbitkan** dulu |
 | Teks tidak terbaca di latar bergambar | Ubah **Warna** isian di panel kanan, atau pakai desain dengan area teks yang polos |
 
+---
+
+## P. v5.3.5 — Layar Tayang (hanya skor & hasil, tanpa tampilan admin) + perbaikan galat "undefined" di wizard pendaftaran
+
+### 1. Layar Tayang untuk TV / proyektor
+
+**Untuk apa:** menampilkan skor dan hasil pertandingan yang sedang berlangsung di TV atau proyektor, **tanpa menu admin, tombol, atau isian apa pun**. Yang tampil hanya nama event, skor, dan hasil. Operator tetap mengisi skor di jendela admin; layar TV ikut berubah.
+
+**Siapa:** **Super Admin** dan **Operator Skor**. Menu: **Skor Lapangan (FOP)** → tombol **Tayangkan ke layar** (di kepala halaman). Di dalam satu nomor ada juga tombol **Tayangkan nomor ini**.
+
+**Pilihan tayangan**
+
+| Pilihan | Yang tampil |
+|---------|-------------|
+| **Otomatis — semua partai yang sedang Live** (bawaan) | Kartu partai yang berstatus Live (merah di sisi Aka, biru di sisi Shiro, skor besar, babak, arena). Bila tidak ada yang berlangsung, layar menampilkan **Berikutnya** dan **Hasil terbaru**. |
+| **Satu nomor pertandingan** | Bagan/liga: partai nomor itu (liga menampilkan klasemen grup). Waktu/jarak/penilaian juri: **tabel hasil** yang naik peringkat saat nilai dimasukkan (emas/perak/perunggu, penanda **MR** untuk rekor). |
+| **Satu arena / tatami** | Hanya partai yang dijadwalkan di arena itu. Cocok untuk **satu layar per arena**. |
+
+Pengaturan lain: **Tema** (*Gelap* disarankan untuk TV, *Terang* untuk ruangan sangat terang), **Ganti halaman tiap** 8/12/20/30 detik bila partai atau baris tidak muat satu layar, **Tampilkan nama sekolah / klub**, dan **Tampilkan "Berikutnya" dan hasil terbaru**. Ukuran huruf menyesuaikan jumlah kartu: satu partai tampil sangat besar, dua sampai enam partai dibagi rata. Rasio layar 16:9 maupun 4:3 didukung.
+
+**Cara memasang di TV**
+1. Colok kabel HDMI ke TV. Di Windows tekan **Windows + P** → **Perluas** (Mac: **Pengaturan Layar → Gunakan sebagai tampilan terpisah**).
+2. Di panel admin: **Skor Lapangan (FOP)** → **Tayangkan ke layar** → pilih event dan pilihan tayangan → **Buka layar tayang**. Satu jendela baru terbuka.
+3. **Seret jendela itu ke layar TV**, lalu tekan **F** (atau klik dua kali) untuk layar penuh.
+4. Biarkan jendela admin di laptop dipakai mengisi skor. Layar TV berubah seketika (jendela yang sama dalam satu browser) atau dalam 5–10 detik (perangkat lain).
+
+**TV memakai komputer/browser sendiri?** Di jendela **Tayangkan ke layar**, salin **Tautan layar** lalu buka di perangkat itu. Tautan tidak memerlukan login.
+
+**Tombol di layar tayang:** gerakkan mouse, maka tombol **layar penuh**, **terang/gelap**, dan **muat ulang** muncul 3 detik lalu menghilang sendiri.
+
+| Tombol keyboard | Fungsi |
+|-----------------|--------|
+| **F** | Layar penuh |
+| **T** | Ganti tema terang/gelap |
+| **R** | Muat ulang data sekarang |
+| **←** / **→** | Halaman sebelumnya / berikutnya |
+
+**Bentuk tautan** (bisa dibuat sendiri): `https://USERNAME.github.io/NAMA-REPO/?tayang=1&ev=ID_EVENT&mode=auto&tema=gelap`
+
+| Parameter | Nilai |
+|-----------|-------|
+| `ev` | ID event (wajib untuk event tertentu) |
+| `mode` | `auto` · `nomor` · `arena` |
+| `kat` | ID nomor (untuk `mode=nomor`) |
+| `arena` | nama arena persis seperti di jadwal (untuk `mode=arena`) |
+| `tema` | `gelap` · `terang` |
+| `rot` | detik ganti halaman, 5–120 |
+| `inst` / `next` | `0` atau `1` (nama sekolah / "Berikutnya") |
+
+**Hal yang perlu diketahui**
+- **Hanya data publik.** Layar tayang membaca data yang sama dengan halaman publik, jadi **tidak pernah memuat kata sandi, NIK, atau berkas pribadi**. Siapa pun yang memegang tautannya bisa membuka layar yang sama, tetapi tidak bisa mengubah apa pun.
+- Layar memperbarui diri tiap **5 detik** (Supabase) atau **10 detik** (Google Sheets) dan hanya mengunduh data bila ada perubahan. Untuk jumlah banyak layar sekaligus, pakai Supabase.
+- Layar tidak padam selama ditayangkan (bila browser mendukung). **Jangan diminimalkan** dan jangan membiarkan komputer masuk mode tidur.
+- Titik hijau di pojok kanan atas menandakan data segar; abu-abu berarti sambungan terputus (layar tetap menampilkan data terakhir lalu mencoba lagi).
+- Pengaturan terakhir tersimpan di browser admin, jadi Anda tidak perlu memilih ulang tiap kali.
+- Bila browser memblokir jendela baru, muncul pemberitahuan. Izinkan *pop-up* untuk situs ini, atau salin **Tautan layar** dan buka manual.
+- Tidak ada perubahan pada Google Sheets maupun SQL Supabase.
+
+### 2. Perbaikan: "undefined: No. KTA federasi wajib untuk … Putra" padahal atletnya Putri
+
+**Gejala:** di wizard pendaftaran, tombol **Lanjut** gagal dengan pesan seperti *"undefined: No. KTA federasi wajib untuk Embu Tandoku Putra Kyu 6."*, padahal kartu atlet yang terlihat dan datanya sudah **Putri**.
+
+**Penyebab:** wizard menyimpan **draf pilihan** di browser supaya tidak hilang bila halaman tertutup. Draf lama ternyata masih menyimpan **atlet yang sudah tidak ada** di akun (dihapus, diganti, atau didaftarkan ulang) beserta nomor Putra miliknya. Atlet seperti itu tidak punya kartu, jadi tidak terlihat, tetapi tetap ikut diperiksa saat **Lanjut**. Karena namanya tidak ditemukan, pesan galat menulis **"undefined"**. Pesan KTA muncul karena nomor Putra itu mewajibkan No. KTA federasi.
+
+**Perbaikan (v5.3.5):** sebelum wizard dibuka dan sebelum setiap pemeriksaan, draf **dibersihkan otomatis**. Yang dibuang dari pilihan: atlet yang tidak ada lagi, atlet yang sudah terdaftar di event itu, atlet yang belum memenuhi syarat, nomor yang tidak sesuai jenis kelamin/umur, serta tim dan official yang sudah tidak berlaku. Bila ada yang dibuang, muncul pemberitahuan *"N atlet dari draf lama dibuang dari pilihan…"* — **periksa kembali pilihan atlet Anda**. Pilihan yang benar tetap dipertahankan. Pesan galat tidak lagi memuat kata "undefined".
+
+**Bila pesan itu masih muncul di perangkat peserta:** minta muat ulang (**Ctrl+Shift+R**), lalu buka lagi **Daftar Event**. Draf lama dibersihkan sendiri pada saat itu.
+
+### 3. Cara update dari 5.3.4
+1. **Supabase**: tidak ada perubahan SQL.
+2. **Apps Script**: ganti isi **`Rest.gs`** saja (hanya angka versi), lalu **Terapkan → Kelola deployment → ✏ → Versi baru**. `?action=ping` harus `"versi":"5.3.5"`.
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, dan `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+4. Uji: **Skor Lapangan (FOP)** → **Tayangkan ke layar** → **Buka layar tayang**. Pastikan tidak ada menu admin di jendela baru. Mulai satu partai (Live) dan isi skornya di jendela admin, lalu lihat skor berubah di jendela tayang.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Tidak ada tombol **Tayangkan ke layar** | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R. Tombol hanya untuk Super Admin dan Operator Skor |
+| Jendela tayang tidak terbuka | Pop-up diblokir browser → izinkan pop-up, atau salin **Tautan layar** dan buka manual |
+| Layar tayang menampilkan "Belum ada pertandingan" | Tidak ada partai Live dan tidak ada jadwal; periksa **Jadwal Partai** dan status partai. Pilih mode **Satu nomor** untuk melihat hasil yang sudah ada |
+| Mode **Satu arena** tidak menampilkan apa-apa | Nama arena pada tautan tidak sama dengan nama di jadwal (mis. "Tatami 1" vs "Tatami1") → pilih dari daftar di jendela **Tayangkan ke layar** |
+| Skor di TV terlambat | Perangkat lain memperbarui tiap 5–10 detik. Tekan **R** untuk memuat ulang sekarang. Titik abu-abu = sambungan internet TV terputus |
+| Layar TV menampilkan tema terang padahal diatur gelap | Tombol **T** ditekan; tema diatur ulang lewat tautan (`tema=gelap`) |
+| Layar jadi gelap/tidur sendiri | Pengaturan daya komputer/TV → matikan mode tidur layar selama acara |
+| Galat "undefined: No. KTA …" masih muncul | Tampilan masih versi lama → langkah 3, lalu Ctrl+Shift+R di perangkat peserta |

@@ -178,7 +178,7 @@ function persist(action, data, o) {
   o = o || {}; setSync('saving'); S.pend = (S.pend || 0) + 1;
   S.q = S.q.then(() => api(action, data)).then(r => {
     S.pend--;
-    if (r && r.success) { if (r.ver) S.ver = r.ver; setSync('ok'); if (o.ok) o.ok(r); }
+    if (r && r.success) { if (r.ver) S.ver = r.ver; setSync('ok'); tayangKabar(); if (o.ok) o.ok(r); }
     else { if (o.rollback) o.rollback(); setSync('err'); toast((r && r.message) || 'Gagal menyimpan.', 'bad'); }
   }).catch(e => { S.pend = Math.max(0, S.pend - 1); if (o.rollback) o.rollback(); setSync('err'); toast(e.message, 'bad'); });
   return S.q;
@@ -216,8 +216,8 @@ function mount(name, force) {
   $$('.view').forEach(v => v.hidden = v !== el);
 }
 function chrome(mode) {
-  const adm = mode === 'admin';
-  $('#pubNav').hidden = adm; $('#siteFooter').hidden = adm; $('#app').hidden = adm; $('#admShell').hidden = !adm;
+  const adm = mode === 'admin', ty = mode === 'layar';
+  $('#pubNav').hidden = adm || ty; $('#siteFooter').hidden = adm || ty; $('#app').hidden = adm; $('#admShell').hidden = !adm;
 }
 function navigateTo(name, params, o) {
   o = o || {}; const r = ROUTES[name]; if (!r) return;
@@ -226,7 +226,7 @@ function navigateTo(name, params, o) {
   if (rr.roles && S.me && rr.roles.indexOf(S.me.role) < 0) { toast('Anda tidak memiliki izin untuk halaman ini.', 'bad'); return; }
   if (S.view && !o.noHist && S.view !== name) S.hist.push([S.view, S.params]);
   S.view = name; S.params = params || {};
-  chrome(rr.admin ? 'admin' : 'public'); mount(name, rr.fresh || !!(params && Object.keys(params).length));
+  chrome(rr.admin ? 'admin' : rr.layar ? 'layar' : 'public'); mount(name, rr.fresh || !!(params && Object.keys(params).length));
   document.title = (rr.title ? rr.title + ' — ' : '') + (set('nama_situs') || SITE);
   $$('#pubMenu a').forEach(a => a.classList.toggle('on', a.dataset.nav === name || (name === 'event-detail' && a.dataset.nav === 'event') || (name === 'atlet-profil' && a.dataset.nav === 'atlet')));
   const mb = $('#moreBtn'); if (mb) mb.classList.toggle('on', PUB_MORE.some(m => m[0] === name)); const mm = $('#moreMenu'); if (mm) mm.hidden = true;
@@ -1717,7 +1717,7 @@ ACT.exportLog = () => downloadCsv('log_' + today() + '.csv', ['Waktu', 'Email', 
 let aktifTerakhir = Date.now();
 ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(t => addEventListener(t, () => { const diam = Date.now() - aktifTerakhir > 120000; aktifTerakhir = Date.now(); if (diam) jadwalPoll(true); }, { passive: true, capture: true }));
 function jadwalPoll(segera) {
-  clearTimeout(S.pollT); if (document.hidden) return;
+  clearTimeout(S.pollT); if (document.hidden || S.tayang) return;           // layar tayang punya putaran sendiri (tayang.js)
   const diam = Date.now() - aktifTerakhir > 120000;
   const ms = segera ? 600 : diam ? 90000 : S.me ? 20000 : sbConf() ? 15000 : 30000;
   S.pollT = setTimeout(() => { pollNow(); jadwalPoll(); }, ms);
@@ -1738,12 +1738,13 @@ function layarKonfigurasi() {
 async function init() {
   document.documentElement.dataset.theme = lsGet('skp_theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   if (!KONFIG_OK) { layarKonfigurasi(); return; }
-  const ck = cekDariUrl();
+  const ck = cekDariUrl(), ty = tayangDariUrl();
+  if (ty) tayangMulai(ty);
   let mulai = false;
   const start = b => {
     mulai = true; $$('#app > :not(section.view)').forEach(n => n.remove());   // buang kerangka muat awal
-    setData(b); navigateTo(ck ? 'verifikasi' : 'beranda', ck ? { id: ck } : {}, { noHist: true });
-    if (S.token) api('auth.me').then(r => { if (r && r.success) { S.me = r.data.me; const bt = $('.nav-tools [data-nav="login"]'); if (bt) bt.setAttribute('aria-label', 'Buka panel panitia'); } else if (r && r.code === 'AUTH') { S.token = null; lsDel('skp_tok'); } }).catch(() => {});
+    setData(b); navigateTo(ty ? 'tayang' : ck ? 'verifikasi' : 'beranda', ck ? { id: ck } : {}, { noHist: true });
+    if (S.token && !ty) api('auth.me').then(r => { if (r && r.success) { S.me = r.data.me; const bt = $('.nav-tools [data-nav="login"]'); if (bt) bt.setAttribute('aria-label', 'Buka panel panitia'); } else if (r && r.code === 'AUTH') { S.token = null; lsDel('skp_tok'); } }).catch(() => {});
   };
   // 1) Tampil instan dari salinan lokal (0 ms), 2) segarkan di latar dari Supabase / Apps Script
   lsDel(BOOTK);                                          // salinan lama v5.0 di localStorage
@@ -1758,7 +1759,7 @@ async function init() {
   });
   ACT.muatUlangBoot = () => { $('#app').innerHTML = '<div class="wrap"><div class="skel" style="height:220px"></div></div>'; muatBoot(); };
   muatBoot();
-  if (S.ak.token) akLoad().then(ok => { if (!ok) akClear(); });
+  if (S.ak.token && !ty) akLoad().then(ok => { if (!ok) akClear(); });
   jadwalPoll();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollNow(); jadwalPoll(); } else clearTimeout(S.pollT); });
 }
@@ -2460,6 +2461,32 @@ function drState() {
 const drSave = debounce(() => { const r = S.ui.dr; if (r && !r.done) lsSet('poi_dr_' + r.akun, JSON.stringify({ step: r.step, ev: r.ev, sel: r.sel, it: r.it, tim: r.tim, roster: r.roster, luar: r.luar, luarOk: r.luarOk, off: r.off })); }, 300);
 const pesAk = id => (S.ak.atlet || []).find(x => x.ID === id) || {};
 const itOf = (r, pid) => r.it[pid] = r.it[pid] || { nomor: [], entry: {}, berat: {} };
+/** Atlet yang sudah punya pendaftaran aktif di event ini. */
+function sudahDaftar(evId) { const s = {}; (S.ak.pendaftaran || []).forEach(x => { if (x.EventID === evId && x.Status !== 'ditolak') s[x.PesertaID] = 1; }); return s; }
+/** Alasan atlet tidak bisa didaftarkan ke event (string kosong = boleh). Dipakai kartu pilihan dan pembersih draf. */
+function alasanAtlet(ev, p, sudah) {
+  const kur = dokKurang(p), bk = bioKurang(p), u = umurPada(p.TglLahir, ev.TglMulai), el = eligibleNomor(ev, p), wjOk = !ev.WajibJenis || el.some(k => k.Jenis === ev.WajibJenis);
+  return sudah[p.ID] ? 'Sudah terdaftar di event ini' : kur.length ? 'Berkas belum lengkap: ' + kur.map(k => DOK[k]).join(', ') : bk.length ? 'Lengkapi data: ' + bk.join(' & ') : (u < num(ev.UsiaMin || 6) || u > num(ev.UsiaMax || 18)) ? 'Usia ' + u + ' tahun di luar batas event' : !el.length ? 'Tidak ada nomor yang sesuai jenis kelamin/kelas/tingkatan' : !wjOk ? 'Tidak ada nomor wajib ' + ev.WajibJenis + ' yang sesuai' : '';
+}
+/** Draf tersimpan di browser dan bisa basi: atlet dihapus/diganti, sudah terdaftar, berkas berubah, nomor tidak sesuai lagi.
+ *  Entri basi ini tidak tampil di layar tetapi tetap ikut divalidasi ("undefined: No. KTA ..."), jadi dibuang di sini.
+ *  Mengembalikan jumlah atlet yang dibuang dari pilihan. */
+function drBersih(r) {
+  const ev = IX.ev[r.ev], ada = {}; (S.ak.atlet || []).forEach(p => { ada[p.ID] = p; });
+  const sudah = ev ? sudahDaftar(r.ev) : {}, lama = (r.sel || []).filter((id, i, a) => a.indexOf(id) === i).length;
+  r.sel = (r.sel || []).filter((id, i, a) => a.indexOf(id) === i && ada[id] && (!ev || !alasanAtlet(ev, ada[id], sudah)));
+  Object.keys(r.it).forEach(pid => { if (r.sel.indexOf(pid) < 0) delete r.it[pid]; });
+  r.sel.forEach(pid => {
+    const it = itOf(r, pid), el = ev ? eligibleNomor(ev, ada[pid]) : [];
+    it.nomor = (it.nomor || []).filter((kid, i, a) => a.indexOf(kid) === i && IX.kat[kid] && (!ev || el.some(k => k.ID === kid)));
+    ['entry', 'berat'].forEach(f => { it[f] = it[f] || {}; Object.keys(it[f]).forEach(kid => { if (it.nomor.indexOf(kid) < 0) delete it[f][kid]; }); });
+  });
+  const tim = drTeams(r);
+  ['tim', 'roster'].forEach(f => { r[f] = r[f] || {}; Object.keys(r[f]).forEach(kid => { if (!tim[kid]) delete r[f][kid]; else Object.keys(r[f][kid]).forEach(pid => { if (tim[kid].indexOf(pid) < 0) delete r[f][kid][pid]; }); }); });
+  ['luar', 'luarOk'].forEach(f => { r[f] = r[f] || {}; Object.keys(r[f]).forEach(kid => { if (!tim[kid]) delete r[f][kid]; }); });
+  r.off = (r.off || []).filter((id, i, a) => a.indexOf(id) === i && (S.ak.official || []).some(o => o.ID === id && o.Foto));
+  return lama - r.sel.length;
+}
 /* ── Aturan tim (v5.2.3): 1 sekolah & 1 kelompok umur, kecuali nomor "mix kelompok" ── */
 const kelompokList = () => { const o = []; String(set('kelompok_kelas') || '1-2,3-4,5-6,7-9,10-12').split(',').forEach(x => { const m = /^\s*(\d{1,2})\s*(?:-|–)\s*(\d{1,2})\s*$/.exec(x) || /^\s*(\d{1,2})\s*$/.exec(x); if (m) { const a = +m[1], b = +(m[2] || m[1]); o.push({ a: Math.min(a, b), b: Math.max(a, b) }); } }); return o; };
 const kelompokUmur = kl => { kl = +kl || 0; if (!(kl > 0)) return ''; const g = kelompokList().find(r => kl >= r.a && kl <= r.b); return g ? (g.a === g.b ? 'Kelas ' + g.a : 'Kelas ' + g.a + '–' + g.b) : 'Kelas ' + kl; };
@@ -2503,17 +2530,17 @@ function rincianEst(r, ev) {
 function akDaftar() {
   const r = drState(), evs = regEvent(); if (S.ui.akEv && (!r.ev || r.ev !== S.ui.akEv) && evs.some(e => e.ID === S.ui.akEv)) { r.ev = S.ui.akEv; r.sel = []; r.it = {}; r.step = 1; } S.ui.akEv = null;
   if (!r.ev && evs.length === 1) r.ev = evs[0].ID; if (r.ev && !evs.some(e => e.ID === r.ev)) { r.ev = ''; r.step = 1; }
+  if (!r.done) { const x = drBersih(r); if (x > 0) { drSave(); if (r.step > 1 && !r.sel.length) r.step = 1; toast(x + ' atlet dari draf lama dibuang dari pilihan (sudah tidak ada, sudah terdaftar, atau belum memenuhi syarat). Periksa pilihan atlet Anda.', ''); } }
   const b = $('#akBody');
   if (r.done) { const t = r.done; b.innerHTML = '<div class="card-sk edge-navy" style="text-align:center;padding:32px"><div style="font-size:52px;color:var(--ok-fg)">' + ic('check-circle-fill') + '</div><h2>Pendaftaran terkirim</h2><p class="muted">Nomor pengajuan</p><div class="score" style="font-size:32px">' + esc(t.id) + '</div><p>' + t.jumlah + ' atlet • <span class="pill pill-warn">Berkas diperiksa verifikator</span></p>' + (t.tagihan ? '<div class="inv-mini"><span>Invoice ' + esc(t.tagihanId) + '</span><b>' + fmtRp(t.tagihan) + '</b><span>Jatuh tempo ' + esc(fdate(t.jatuhTempo)) + '</span></div>' : '<p class="pill pill-ok">Event tanpa biaya</p>') + '<p class="muted">Konfirmasi dikirim ke email akun.</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' + (t.tagihan ? '<button class="btn-sk btn-red" data-act="akGo" data-v="tagihan">' + ic('credit-card') + ' Bayar sekarang</button><button class="btn-sk btn-ghost" data-act="tgInv" data-id="' + esc(t.tagihanId) + '">' + ic('file-earmark-pdf') + ' Unduh invoice</button>' : '') + '<button class="btn-sk btn-navy" data-act="akGo" data-v="status">Lihat status</button><button class="btn-sk btn-ghost" data-act="drBaru">Daftarkan atlet lain</button></div></div>'; return; }
   if (akBatas() || !evs.length) { b.innerHTML = empty('calendar-x', akBatas() ? 'Pendaftaran sudah ditutup. Pendaftaran nomor baru tidak dapat dilakukan; status pengajuan, ID card, dan kwitansi ada di tab Status dan Tagihan.' : 'Belum ada event yang membuka pendaftaran.'); return; }
   const ev = IX.ev[r.ev], teams = drTeams(r), steps = ['Event & atlet', 'Nomor & isian cabor', 'Tim & roster', 'Official & kirim'];
   let body = '';
   if (r.step === 1) {
-    const at = S.ak.atlet || [], sudah = {}; (S.ak.pendaftaran || []).forEach(x => { if (x.EventID === r.ev && x.Status !== 'ditolak') sudah[x.PesertaID] = 1; });
+    const at = S.ak.atlet || [], sudah = sudahDaftar(r.ev);
     body = '<div class="fld"><label for="drEv">Event <span class="req">*</span></label><select id="drEv" class="in" data-ch="drEv">' + selOpts(evs.map(e => [e.ID, e.Nama + ' — ' + evCabor(e).map(id => (IX.cab[id] || {}).Nama).filter(Boolean).join(', ')]), r.ev, '-- Pilih event --') + '</select></div>' +
       (ev ? '<div class="ev-strip">' + evCabor(ev).map(id => cabPill(IX.cab[id])).join('') + '<span class="muted">Maks. ' + esc(ev.MaksNomor || 2) + ' nomor/atlet' + (ev.WajibJenis ? ' • wajib 1 nomor ' + esc(ev.WajibJenis) : '') + ' • usia ' + esc(ev.UsiaMin || 6) + '–' + esc(ev.UsiaMax || 18) + ' th</span></div><div class="eyebrow" style="margin:10px 0">Pilih atlet yang didaftarkan</div>' + (at.length ? at.map(p => {
-        const kur = dokKurang(p), u = umurPada(p.TglLahir, ev.TglMulai), el = eligibleNomor(ev, p), wjOk = !ev.WajibJenis || el.some(k => k.Jenis === ev.WajibJenis);
-        const bk = bioKurang(p), why = sudah[p.ID] ? 'Sudah terdaftar di event ini' : kur.length ? 'Berkas belum lengkap: ' + kur.map(k => DOK[k]).join(', ') : bk.length ? 'Lengkapi data: ' + bk.join(' & ') : (u < num(ev.UsiaMin || 6) || u > num(ev.UsiaMax || 18)) ? 'Usia ' + u + ' tahun di luar batas event' : !el.length ? 'Tidak ada nomor yang sesuai jenis kelamin/kelas/tingkatan' : !wjOk ? 'Tidak ada nomor wajib ' + ev.WajibJenis + ' yang sesuai' : '';
+        const kur = dokKurang(p), bk = bioKurang(p), u = umurPada(p.TglLahir, ev.TglMulai), el = eligibleNomor(ev, p), why = alasanAtlet(ev, p, sudah);
         const on = r.sel.indexOf(p.ID) >= 0 && !why;
         return '<label class="pick ' + (on ? 'on' : '') + (why ? ' off' : '') + '"><input type="checkbox" ' + (on ? 'checked' : '') + (why ? ' disabled' : '') + ' data-ch="drSel" data-id="' + esc(p.ID) + '"><div style="flex:1"><b>' + esc(p.Nama) + '</b> <span class="muted" style="font-size:12px">' + esc(p.Tingkat) + ' kelas ' + esc(p.Kelas) + (p.Sabuk ? ' • ' + esc(p.Sabuk) : '') + ' • ' + (p.JK === 'P' ? 'Putri' : 'Putra') + ' • ' + u + ' th</span>' + (why ? '<div class="err-t">' + esc(why) + '</div>' : '<div class="muted" style="font-size:12px">' + el.length + ' nomor tersedia</div>') + '</div>' + ((kur.length || bk.length) && !sudah[p.ID] ? '<button class="btn-sk btn-ghost btn-sm" data-act="atEdit" data-id="' + esc(p.ID) + '">Lengkapi</button>' : '') + '</label>';
       }).join('') : empty('person-vcard', 'Belum ada atlet. Tambahkan di tab Atlet.')) + (S.ak.akun.Tipe === 'mandiri' ? '<p class="muted" style="font-size:12px">Akun mandiri: 1 atlet.</p>' : '') : '');
@@ -2580,7 +2607,7 @@ ACT.drLuarHapus = el => { const r = drState(); luarOf(r, el.dataset.id).splice(+
 INP.drOff = el => { const r = drState(), id = el.dataset.id; if (el.checked) { if (r.off.length >= 10) { el.checked = false; toast('Maksimal 10 official.', 'bad'); return; } r.off.push(id); } else r.off = r.off.filter(x => x !== id); drSave(); el.closest('.pick').classList.toggle('on', el.checked); };
 const entryOk = (v, k) => !v || (satuanOf(k) === 'waktu' ? /^\d+(:\d{1,2})*(\.\d+)?$/.test(v) : !isNaN(parseFloat(String(v).replace(',', '.'))));
 function drValid(r) {
-  const ev = IX.ev[r.ev];
+  const ev = IX.ev[r.ev]; drBersih(r);
   if (r.step === 1) { if (!r.ev) return 'Pilih event.'; if (!r.sel.length) return 'Pilih minimal 1 atlet.'; }
   if (r.step === 2) for (const pid of r.sel) {
     const it = itOf(r, pid), p = pesAk(pid); if (!it.nomor.length) return p.Nama + ': pilih minimal 1 nomor.';
@@ -2595,6 +2622,7 @@ ACT.drPrev = () => { const r = drState(); if (r.step > 1) { r.step--; if (r.step
 ACT.drBaru = () => { lsDel('poi_dr_' + S.ak.akun.ID); S.ui.dr = null; akDaftar(); };
 ACT.drKirim = async el => {
   const r = drState();
+  drBersih(r); if (!r.sel.length) { r.step = 1; drSave(); akDaftar(); toast('Pilih minimal 1 atlet.', 'bad'); return; }
   if (!r.off.length) { toast('Pilih minimal 1 official.', 'bad'); return; }
   if (!$('#drOk').checked) { toast('Centang pernyataan kebenaran data.', 'bad'); return; }
   const d = busy(el, 'Mengirim…');
@@ -2921,7 +2949,7 @@ function fopBody() {
   const b = $('#fopBody'); if (!b) return; const f = S.ui.fop;
   if (!f.kat) { b.innerHTML = empty('stopwatch', 'Pilih nomor pertandingan untuk mulai.'); return; }
   const k = katOf(f.kat), fm = fmtOf(k), en = entriesOf(k.ID, true, f.incl), sk = (S.a.Skor || []).filter(x => x.KategoriID === k.ID), ms = S.a.Pertandingan.filter(m => m.KategoriID === k.ID);
-  const head = '<div class="card-sk fop-head"><div style="flex:1;min-width:220px">' + cabPill(cabOf(k)) + ' <span class="pill pill-gray">' + ic(FMT_I[fm]) + ' ' + esc(FMT_L[fm]) + '</span><h2 style="margin-top:6px">' + esc(nomorNama(k)) + '</h2><div class="muted">' + esc([k.Grup, k.Gender === 'L' ? 'Putra' : k.Gender === 'P' ? 'Putri' : 'Campuran'].filter(Boolean).join(' • ')) + ' • ' + en.length + ' entri sah</div></div><div class="adm-actions"><label class="chk" style="font-size:13px"><input type="checkbox" data-ch="fopIncl"' + (f.incl ? ' checked' : '') + '><span>Ikutkan yang belum sah</span></label><button class="btn-sk btn-gold" data-act="fopPodium">' + ic('trophy') + ' Tetapkan podium</button><button class="btn-sk btn-ghost" data-nav="jadwal" data-id="' + esc(k.ID) + '">' + ic('eye') + ' Lihat publik</button></div></div>';
+  const head = '<div class="card-sk fop-head"><div style="flex:1;min-width:220px">' + cabPill(cabOf(k)) + ' <span class="pill pill-gray">' + ic(FMT_I[fm]) + ' ' + esc(FMT_L[fm]) + '</span><h2 style="margin-top:6px">' + esc(nomorNama(k)) + '</h2><div class="muted">' + esc([k.Grup, k.Gender === 'L' ? 'Putra' : k.Gender === 'P' ? 'Putri' : 'Campuran'].filter(Boolean).join(' • ')) + ' • ' + en.length + ' entri sah</div></div><div class="adm-actions"><label class="chk" style="font-size:13px"><input type="checkbox" data-ch="fopIncl"' + (f.incl ? ' checked' : '') + '><span>Ikutkan yang belum sah</span></label><button class="btn-sk btn-gold" data-act="fopPodium">' + ic('trophy') + ' Tetapkan podium</button><button class="btn-sk btn-ghost" data-act="tyNomor">' + ic('tv') + ' Tayangkan nomor ini</button><button class="btn-sk btn-ghost" data-nav="jadwal" data-id="' + esc(k.ID) + '">' + ic('eye') + ' Lihat publik</button></div></div>';
   let body = '';
   if (fm === 'terukur') body = fopTerukur(k, en, sk);
   else if (fm === 'skor') body = fopSkor(k, en, sk);
@@ -4233,7 +4261,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.4';
+const FE_VER = '5.3.5';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -4507,6 +4535,216 @@ function tplAtur(img) {
   } else { padat = true; catatan.push('Tidak ada tempat kosong untuk QR — letakkan QR secara manual.'); }
   return { tata: tataLengkap(t), info: { padat, otomatis: true, catatan, band: ok ? [band.y0, band.y1] : null, garis: !!rule, gelap, qr: qr ? { x: qr.x, y: qr.y, s: qr.s, bersih: qr.bersih } : null } };
 }
+/* ══ TAYANG LAYAR (v5.3.5) ══
+ * Tampilan bersih layar penuh untuk TV / proyektor: hanya skor dan hasil pertandingan, tanpa menu, tanpa isian admin.
+ *  - Dibuka dari FOP (Skor Lapangan) → "Tayangkan ke layar", atau lewat tautan ?tayang=1&… di perangkat mana pun.
+ *  - Hanya membaca data publik (sama seperti halaman Jadwal & Hasil), jadi aman ditampilkan di depan penonton.
+ *  - Segar otomatis: jendela admin di komputer yang sama memberi sinyal seketika (BroadcastChannel), perangkat lain
+ *    menarik data tiap 5 dtk (Supabase) / 10 dtk (Apps Script). Tidak bergantung pada interaksi pengguna.
+ */
+const TY_CFG = 'poi_tayang_cfg', TY_CH = 'poi_tayang';
+const TY0 = () => ({ ev: '', mode: 'auto', kat: '', arena: '', tema: 'gelap', rot: 12, inst: 1, next: 1 });
+const tyAngka = (v, d, a, b) => { v = +v; return isFinite(v) && v >= a && v <= b ? v : d; };
+const tyBersih = (v, n) => String(v || '').replace(/[^\w\-.]/g, '').slice(0, n || 40);
+
+/** Konfigurasi dari alamat (?tayang=1&ev=…&mode=auto|nomor|arena&kat=…&arena=…&tema=gelap|terang&rot=12&inst=0&next=0). null = bukan mode tayang. */
+function tayangDariUrl() {
+  let q; try { q = new URLSearchParams(location.search); } catch (e) { return null; }
+  if (!q.has('tayang')) return null;
+  const c = TY0(), m = q.get('mode');
+  c.ev = tyBersih(q.get('ev')); c.mode = m === 'nomor' || m === 'arena' ? m : 'auto'; c.kat = tyBersih(q.get('kat')); c.arena = tyBersih(q.get('arena'), 12);
+  c.tema = q.get('tema') === 'terang' ? 'terang' : 'gelap'; c.rot = tyAngka(q.get('rot'), 12, 5, 120); c.inst = q.get('inst') === '0' ? 0 : 1; c.next = q.get('next') === '0' ? 0 : 1;
+  return c;
+}
+function tayangUrl(c) {
+  const q = new URLSearchParams(); q.set('tayang', '1'); if (c.ev) q.set('ev', c.ev); q.set('mode', c.mode);
+  if (c.mode === 'nomor' && c.kat) q.set('kat', c.kat); if (c.mode === 'arena' && c.arena) q.set('arena', c.arena);
+  q.set('tema', c.tema); q.set('rot', String(c.rot)); if (!c.inst) q.set('inst', '0'); if (!c.next) q.set('next', '0');
+  return location.origin + location.pathname + '?' + q.toString();
+}
+
+/* ── Data yang ditayangkan ── */
+function tyData() {
+  const c = S.ty.cfg, ev = IX.ev[c.ev] || activeEvent();
+  if (!ev) return { ev: null, k: null, ms: [], live: [], next: [], recent: [] };
+  const k = c.mode === 'nomor' ? IX.kat[c.kat] || null : null;
+  const ms = (S.d.pertandingan || []).filter(m => m.EventID === ev.ID && (!k || m.KategoriID === k.ID) && (c.mode !== 'arena' || !c.arena || String(m.Tatami) === String(c.arena)));
+  const ang = v => { const n = parseFloat(v); return isNaN(n) ? 999 : n; };
+  const wkt = m => (m.Tanggal || '9999-99-99') + ' ' + (m.Jam || '99:99') + ' ' + String(m.No || '').padStart(5, '0');
+  return {
+    ev, k, ms,
+    live: ms.filter(m => m.Status === 'live').sort((a, b) => ang(a.Tatami) - ang(b.Tatami) || ang(a.No) - ang(b.No)),
+    next: ms.filter(m => m.Status === 'terjadwal' && m.AkaID && m.ShiroID).sort((a, b) => wkt(a) < wkt(b) ? -1 : 1),
+    recent: ms.filter(m => m.Status === 'selesai' || m.Status === 'wo').sort((a, b) => wkt(a) < wkt(b) ? 1 : -1)
+  };
+}
+/** Tanda berubah: nilai berbeda dari render sebelumnya → kedip sekali. */
+function tyKedip(key, val, cur) { cur[key] = val; return S.ty.prev && key in S.ty.prev && S.ty.prev[key] !== val ? ' ty-flash' : ''; }
+const tySkor = v => v === '' || v === undefined || v === null ? 0 : v;
+
+/* ── Potongan tampilan ── */
+function tyKartu(m, cur) {
+  const k = katOf(m.KategoriID), c = S.ty.cfg, fl = tyKedip('m' + m.ID, [m.SkorAka, m.SkorShiro, m.Status, m.Detail].join('|'), cur);
+  const menang = m.PemenangID && m.PemenangID === m.AkaID ? 'a' : m.PemenangID && m.PemenangID === m.ShiroID ? 'b' : '';
+  const sisi = (s, kd) => '<div class="ty-s ty-' + kd + (menang === kd ? ' ty-win' : menang ? ' ty-kalah' : '') + '"><div class="ty-n">' + esc(m[s + 'ID'] || m[s + 'Label'] ? entryName(m[s + 'ID'], m, s) : '—') + '</div>' + (c.inst ? '<div class="ty-i">' + esc(entryInst(m[s + 'ID'])) + '</div>' : '') + '<div class="ty-sc' + fl + '">' + esc(tySkor(m['Skor' + s])) + '</div></div>';
+  return '<article class="ty-m ty-st-' + esc(m.Status) + '"><header class="ty-mh">' + (m.Status === 'live' ? '<span class="ty-live"><i></i>LIVE</span>' : '') + '<b class="ty-nom">' + esc(nomorNama(k)) + (k.Grup ? ' <small>' + esc(k.Grup) + '</small>' : '') + '</b><span class="ty-bb">' + esc([m.Babak, m.No ? '#' + m.No : ''].filter(Boolean).join(' · ')) + '</span>' + (m.Tatami ? '<span class="ty-ar">' + esc(arenaOf(k)) + ' ' + esc(m.Tatami) + '</span>' : '') + '</header><div class="ty-sides">' + sisi('Aka', 'a') + sisi('Shiro', 'b') + '</div>' + (m.Detail ? '<footer class="ty-mf">' + esc(m.Detail) + '</footer>' : '') + '</article>';
+}
+function tyBaris(m, hasil, cur) {
+  const k = katOf(m.KategoriID), fl = tyKedip('r' + m.ID, [m.SkorAka, m.SkorShiro, m.Status].join('|'), cur), menang = m.PemenangID && m.PemenangID === m.AkaID ? 'a' : m.PemenangID && m.PemenangID === m.ShiroID ? 'b' : '';
+  const nm = (s, kd) => '<span class="ty-rs' + (menang === kd ? ' ty-win' : '') + '">' + esc(m[s + 'ID'] || m[s + 'Label'] ? entryName(m[s + 'ID'], m, s) : '—') + '</span>';
+  return '<div class="ty-r"><div class="ty-rt"><b>' + esc(m.Jam || '—') + '</b><small>' + esc(m.Tatami ? arenaOf(k) + ' ' + m.Tatami : '') + '</small></div><div class="ty-rn"><small>' + esc([nomorNama(k), m.Babak].filter(Boolean).join(' · ')) + '</small><div>' + nm('Aka', 'a') + '<em>vs</em>' + nm('Shiro', 'b') + '</div></div>' + (hasil ? '<div class="ty-rk' + fl + '">' + esc(tySkor(m.SkorAka)) + ' – ' + esc(tySkor(m.SkorShiro)) + '</div>' : '') + '</div>';
+}
+function tyKosong(d, teks) {
+  const ev = d.ev, lg = set('logo_url') ? imgUrl(set('logo_url'), 320) : LOGO_L || LOGO;
+  return '<div class="ty-kosong">' + (lg ? '<img alt="" src="' + esc(lg) + '">' : '') + '<h1>' + esc(ev ? ev.Nama : set('nama_situs') || SITE) + '</h1>' + (ev ? '<p>' + esc([frange(ev.TglMulai, ev.TglSelesai), ev.Lokasi].filter(Boolean).join(' • ')) + '</p>' : '') + '<div class="ty-tunggu">' + esc(teks || 'Menunggu pertandingan dimulai') + '</div></div>';
+}
+const tyHal = (arr, per, p) => arr.slice(p * per, p * per + per);
+function tyTabel(d, cur, pg) {
+  const k = d.k, fm = fmtOf(k), c = S.ty.cfg, sk = (S.d.skor || []).filter(x => x.KategoriID === k.ID), lint = fm === 'terukur' && satuanOf(k) === 'waktu';
+  const ada = sk.some(x => x.Hasil || x.Rank || (x.Status && x.Status !== 'OK'));
+  const rows = sk.slice().sort(ada ? (a, b) => (+a.Rank || 999) - (+b.Rank || 999) || (+a.Seri - +b.Seri) || (+a.Lintasan - +b.Lintasan) : (a, b) => (+a.Seri - +b.Seri) || (+a.Lintasan - +b.Lintasan));
+  const PER = 8, hal = Math.max(1, Math.ceil(rows.length / PER)), p = S.ty.page % hal; pg.n = hal;
+  const kp = fm === 'skor' ? komponenOf(k, 5) : [];
+  const head = '<div class="ty-th"><b>' + esc(nomorNama(k)) + '</b><small>' + esc([k.Grup, k.Gender === 'L' ? 'Putra' : k.Gender === 'P' ? 'Putri' : 'Campuran'].filter(Boolean).join(' • ')) + '</small><span class="ty-tb">' + (ada ? 'HASIL' : 'START LIST') + '</span></div>';
+  if (!rows.length) return head + tyKosong(d, fm === 'skor' ? 'Nilai belum diumumkan' : 'Start list belum diterbitkan');
+  return head + '<div class="ty-tb8">' + tyHal(rows, PER, p).map(x => {
+    let v = []; if (fm === 'skor') { try { v = JSON.parse(x.Nilai || '[]'); } catch (e) {} }
+    const fl = tyKedip('s' + x.ID, [x.Hasil, x.Rank, x.Status, x.Nilai].join('|'), cur), top = x.Rank && +x.Rank <= 3 ? ' g' + x.Rank : '';
+    const hasil = ada ? (x.Status === 'OK' ? fmtHasil(x, k) : x.Status || '') : (x.Entry || 'NT');
+    return '<div class="ty-tr' + (x.Rank === '1' ? ' top1' : '') + '"><span class="ty-rank' + top + '">' + (ada ? esc(x.Rank || '–') : esc(lint ? x.Lintasan || '-' : x.Lintasan || '-')) + '</span><div class="ty-tn"><b>' + esc(skNama(x)) + '</b>' + (c.inst ? '<small>' + esc(entryInst(x.PesertaID)) + '</small>' : '') + '</div>' + (!ada && lint ? '<span class="ty-sr">Seri ' + esc(x.Seri || '-') + '</span>' : '') + (ada && kp.length && v.length ? '<span class="ty-jr">' + v.slice(0, 7).map(z => esc(z === '' ? '–' : z)).join(' · ') + '</span>' : '') + '<span class="ty-hs' + fl + '">' + esc(hasil) + (x.Rekor ? ' <em>MR</em>' : '') + '</span></div>';
+  }).join('') + '</div>';
+}
+function tyLiga(d, cur) {
+  const k = d.k, gm = d.ms.filter(m => m.Grup), grups = Array.from(new Set(gm.map(m => m.Grup))).sort();
+  if (!grups.length) return null;
+  return '<div class="ty-th"><b>' + esc(nomorNama(k)) + '</b><small>' + esc(k.Grup || '') + '</small><span class="ty-tb">KLASEMEN GRUP</span></div><div class="ty-lg ty-lg' + Math.min(grups.length, 4) + '">' + grups.slice(0, 4).map(g => '<div class="ty-lgc"><h3>Grup ' + esc(g) + '</h3><table><tbody>' + ligaTable(gm.filter(m => m.Grup === g)).slice(0, 6).map((r, i) => '<tr class="' + (i < 2 ? 'lolos' : '') + '"><td>' + (i + 1) + '</td><td class="nm">' + esc(r.nama) + '</td><td>' + r.P + '</td><td><b class="' + tyKedip('l' + g + r.id, [r.P, r.Pts].join('|'), cur) + '">' + r.Pts + '</b></td></tr>').join('') + '</tbody></table></div>').join('') + '</div>';
+}
+
+/* ── Isi panggung ── */
+function tayangIsi() {
+  const st = $('#tyStage'); if (!st) return;
+  const T = S.ty, c = T.cfg, d = tyData(), cur = {}, pg = { n: 1 }; let html = '', gcls = '', strip = '';
+  if (d.ev) perluEvent([d.ev.ID]);     // data inti hanya ringkasan: pastikan data lengkap event ini dimuat & tetap segar (skala.js)
+  if (!d.ev) html = tyKosong(d, 'Belum ada event.');
+  else if (d.k && (fmtOf(d.k) === 'terukur' || fmtOf(d.k) === 'skor')) { html = tyTabel(d, cur, pg); gcls = 'ty-gt'; }
+  else if (d.live.length) {
+    const n = d.live.length; pg.n = Math.ceil(n / 6); const p = T.page % pg.n, kk = tyHal(d.live, 6, p).length;
+    gcls = 'ty-g' + (kk <= 1 ? 1 : kk === 2 ? 2 : kk <= 4 ? 4 : 6); html = tyHal(d.live, 6, p).map(m => tyKartu(m, cur)).join('');   // tata letak mengikuti jumlah kartu di halaman itu
+    if (c.next && d.next.length) strip = '<span class="ty-fl">BERIKUTNYA</span>' + d.next.slice(0, 3).map(m => { const k = katOf(m.KategoriID); return '<span class="ty-fc"><b>' + esc([m.Jam, m.Tatami ? arenaOf(k) + ' ' + m.Tatami : ''].filter(Boolean).join(' · ')) + '</b> ' + esc(entryName(m.AkaID, m, 'Aka')) + ' <em>vs</em> ' + esc(entryName(m.ShiroID, m, 'Shiro')) + '</span>'; }).join('');
+  } else {
+    const lg = d.k && fmtOf(d.k) === 'liga' ? tyLiga(d, cur) : null;
+    if (lg) { html = lg; gcls = 'ty-gt'; }
+    else if (!d.next.length && !d.recent.length) html = tyKosong(d);
+    else {
+      const per = 6, a = c.next ? d.next : [], b = d.recent; pg.n = Math.max(1, Math.ceil(Math.max(a.length, b.length) / per)); const p = T.page % pg.n;
+      const kol = (jdl, arr, hasil) => '<section class="ty-kol"><h2>' + jdl + '</h2><div class="ty-rows">' + (arr.length ? tyHal(arr, per, p).map(m => tyBaris(m, hasil, cur)).join('') : '<div class="ty-nol">Belum ada.</div>') + '</div></section>';
+      gcls = c.next ? 'ty-gc2' : 'ty-gc1'; html = (c.next ? kol('Berikutnya', a, false) : '') + kol('Hasil terbaru', b, true);
+    }
+  }
+  st.className = 'ty-stage ' + gcls; if (st.innerHTML !== html) st.innerHTML = html;
+  const ft = $('#tyFoot'); if (ft) { ft.hidden = !strip; if (ft.innerHTML !== strip) ft.innerHTML = strip; }
+  const pn = $('#tyPg'); if (pn) { const h = pg.n > 1 ? Array.from({ length: pg.n }, (_, i) => '<i class="' + (i === T.page % pg.n ? 'on' : '') + '"></i>').join('') : ''; if (pn.innerHTML !== h) pn.innerHTML = h; }
+  T.pages = pg.n; T.prev = cur;
+  const hd = $('#tyHead'); if (hd) {
+    const lbl = d.k ? nomorNama(d.k) : c.mode === 'arena' && c.arena ? 'Arena ' + c.arena : d.live.length ? 'Pertandingan berlangsung' : 'Jadwal & hasil';
+    const h = '<b>' + esc(d.ev ? d.ev.Nama : set('nama_situs') || SITE) + '</b><small>' + (d.live.length && !d.k ? '<span class="ty-live"><i></i>LIVE ' + d.live.length + '</span> ' : '') + esc(lbl) + '</small>';
+    if (hd.innerHTML !== h) hd.innerHTML = h;
+  }
+}
+function tayangKerangka(el) {
+  const c = S.ty.cfg, lg = set('logo_url') ? imgUrl(set('logo_url'), 160) : LOGO;
+  el.innerHTML = '<div class="ty ty-' + (c.tema === 'terang' ? 'terang' : 'gelap') + '" id="tyRoot"><header class="ty-top"><span class="ty-logo">' + (lg ? '<img alt="" src="' + esc(lg) + '">' : ic('trophy')) + '</span><div id="tyHead" class="ty-head"></div><div class="ty-clock" id="tyClock"></div><span class="ty-dot" id="tyDot" title="Status sambungan"></span></header><main class="ty-stage" id="tyStage" aria-live="polite"></main><footer class="ty-foot" id="tyFoot" hidden></footer><div class="ty-pg" id="tyPg"></div>' +
+    '<div class="ty-ctl" id="tyCtl"><span class="ty-hint">Tekan <kbd>F</kbd> atau klik dua kali untuk layar penuh</span><button type="button" data-act="tyFs" title="Layar penuh (F)">' + ic('fullscreen') + '</button><button type="button" data-act="tyTema" title="Terang / gelap (T)">' + ic('circle-half') + '</button><button type="button" data-act="tySegar" title="Muat ulang data (R)">' + ic('arrow-repeat') + '</button></div></div>';
+}
+ROUTES.tayang = {
+  layar: true, title: 'Layar Tayang', fresh: true,
+  render(el) { if (!S.ty) return; if (!$('#tyRoot', el)) tayangKerangka(el); tayangIsi(); tayangJam(); }
+};
+const tayangJam = () => { const e = $('#tyClock'); if (e) e.textContent = new Date().toLocaleTimeString('id-ID', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/\./g, ':'); };
+function tayangStatus() { const e = $('#tyDot'), T = S.ty; if (e && T) e.className = 'ty-dot ' + (Date.now() - T.ok < 45000 ? 'ok' : 'err'); }
+
+/* ── Penarikan data & kendali ── */
+async function tyAmbil() {
+  const T = S.ty; if (!T || T.busy) return; T.busy = true;
+  try { const r = await ambilBoot(S.ver); T.ok = Date.now(); if (r && r.boot) { bootSimpan(r.boot); setData(r.boot); } } catch (e) { /* coba lagi pada putaran berikut */ } finally { T.busy = false; tayangStatus(); }
+}
+function tyLoop() { clearTimeout(S.ty.loopT); S.ty.loopT = setTimeout(async () => { await tyAmbil(); tyLoop(); }, sbConf() ? 5000 : 10000); }
+function tyHalaman(arah) { const T = S.ty; if (T.pages > 1) { T.page = (T.page + arah + T.pages * 100) % T.pages; tayangIsi(); } clearInterval(T.rotT); T.rotT = setInterval(() => { T.page++; if (T.pages > 1) tayangIsi(); }, T.cfg.rot * 1000); }
+function tyFs() { try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) {} }
+function tyTema() { const T = S.ty; T.cfg.tema = T.cfg.tema === 'terang' ? 'gelap' : 'terang'; const r = $('#tyRoot'); if (r) r.className = 'ty ty-' + T.cfg.tema; }
+ACT.tyFs = tyFs; ACT.tyTema = tyTema; ACT.tySegar = () => tyAmbil();
+function tayangMulai(cfg) {
+  const T = S.ty = { cfg, page: 0, prev: null, ok: Date.now(), pages: 1, busy: false };
+  S.tayang = true; document.body.classList.add('tayang'); document.documentElement.dataset.theme = 'dark';
+  let akt; const aktif = () => { document.body.classList.add('ty-act'); clearTimeout(akt); akt = setTimeout(() => document.body.classList.remove('ty-act'), 3000); };
+  ['mousemove', 'pointerdown', 'keydown'].forEach(t => addEventListener(t, aktif, { passive: true })); aktif();
+  addEventListener('dblclick', tyFs);
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; const k = (e.key || '').toLowerCase();
+    if (k === 'f') tyFs(); else if (k === 't') tyTema(); else if (k === 'r') tyAmbil(); else if (e.key === 'ArrowRight') tyHalaman(1); else if (e.key === 'ArrowLeft') tyHalaman(-1);
+  });
+  try { if (window.BroadcastChannel) new BroadcastChannel(TY_CH).onmessage = () => { clearTimeout(T.pingT); T.pingT = setTimeout(tyAmbil, 400); }; } catch (e) {}
+  setInterval(() => { tayangJam(); tayangStatus(); }, 1000);
+  tyHalaman(0); tyLoop();
+  const wl = () => { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} };
+  wl(); document.addEventListener('visibilitychange', () => { if (!document.hidden) { wl(); tyAmbil(); } });
+}
+/** Dipanggil setelah penyimpanan ke server berhasil: beri tahu jendela tayang di komputer yang sama agar segera menarik data baru. */
+let tyKanal = null;
+function tayangKabar() { try { if (!window.BroadcastChannel) return; tyKanal = tyKanal || new BroadcastChannel(TY_CH); tyKanal.postMessage({ t: 'ubah', w: Date.now() }); } catch (e) {} }
+
+/* ══ Sisi admin: tombol & jendela pengaturan di FOP ══ */
+const tyTersimpan = () => { let x = null; try { x = JSON.parse(lsGet(TY_CFG) || 'null'); } catch (e) {} return Object.assign(TY0(), x || {}); };
+const _skorRender = ROUTES['a-skor'].render;
+ROUTES['a-skor'].render = function (el) {
+  _skorRender.call(this, el);
+  const h = $('.adm-h', el); if (h && !$('[data-act=tyOpen]', h)) h.insertAdjacentHTML('beforeend', '<div class="adm-actions"><button class="btn-sk btn-navy" data-act="tyOpen">' + ic('tv') + ' Tayangkan ke layar</button></div>');
+};
+function tyArenaList(ev) { return Array.from(new Set((S.a.Pertandingan || []).filter(m => m.EventID === ev && m.Tatami).map(m => String(m.Tatami)))).sort((a, b) => (parseFloat(a) || 0) - (parseFloat(b) || 0) || a.localeCompare(b)); }
+function tyForm() {
+  const c = S.ui.tyc, kats = S.a.Kategori.filter(k => k.EventID === c.ev).sort((a, b) => (+a.Urut || 999) - (+b.Urut || 999)), ar = tyArenaList(c.ev);
+  const rad = (v, jdl, ket) => '<label class="chk"><input type="radio" name="tyMode" value="' + v + '" data-ch="tyF" data-k="mode"' + (c.mode === v ? ' checked' : '') + '><span><b>' + jdl + '</b><br><small class="muted">' + ket + '</small></span></label>';
+  return '<div class="fld"><label for="tyEv">Event</label><select id="tyEv" class="in" data-ch="tyF" data-k="ev">' + selOpts(evOpts(), c.ev, 'Pilih event') + '</select></div>' +
+    '<div class="fld"><label>Yang ditayangkan</label>' +
+    rad('auto', 'Otomatis — semua partai yang sedang Live', 'Bila tidak ada yang berlangsung: tampil partai berikutnya dan hasil terbaru.') +
+    rad('nomor', 'Satu nomor pertandingan', 'Bagan/liga: partai nomor itu. Waktu/jarak/penilaian juri: tabel hasil yang naik peringkat saat nilai dimasukkan.') +
+    (c.mode === 'nomor' ? '<select id="tyKat" class="in" style="margin:4px 0 8px 30px;width:calc(100% - 30px)" data-ch="tyF" data-k="kat" aria-label="Nomor">' + selOpts(kats.map(k => [k.ID, (k.Kode ? k.Kode + ' · ' : '') + nomorNama(k) + (k.Grup ? ' — ' + k.Grup : '')]), c.kat, 'Pilih nomor') + '</select>' : '') +
+    rad('arena', 'Satu arena / tatami', 'Hanya partai yang dijadwalkan di arena itu (cocok untuk satu layar per arena).') +
+    (c.mode === 'arena' ? '<select id="tyAr" class="in" style="margin:4px 0 8px 30px;width:calc(100% - 30px)" data-ch="tyF" data-k="arena" aria-label="Arena">' + selOpts(ar.map(a => [a, 'Arena ' + a]), c.arena, ar.length ? 'Pilih arena' : 'Belum ada jadwal arena') + '</select>' : '') + '</div>' +
+    '<div class="grid g2"><div class="fld"><label for="tyTm">Tema</label><select id="tyTm" class="in" data-ch="tyF" data-k="tema">' + selOpts([['gelap', 'Gelap (disarankan untuk TV)'], ['terang', 'Terang (ruangan sangat terang)']], c.tema, '') + '</select></div><div class="fld"><label for="tyRot">Ganti halaman tiap</label><select id="tyRot" class="in" data-ch="tyF" data-k="rot">' + selOpts([[8, '8 detik'], [12, '12 detik'], [20, '20 detik'], [30, '30 detik']], String(c.rot), '') + '</select><span class="help">Bila partai/baris tidak muat satu layar.</span></div></div>' +
+    '<label class="chk"><input type="checkbox" data-ch="tyF" data-k="inst"' + (c.inst ? ' checked' : '') + '><span>Tampilkan nama sekolah / klub</span></label><label class="chk"><input type="checkbox" data-ch="tyF" data-k="next"' + (c.next ? ' checked' : '') + '><span>Tampilkan “Berikutnya” dan hasil terbaru</span></label>' +
+    '<div class="fld" style="margin-top:12px"><label for="tyUrl">Tautan layar (untuk TV / perangkat lain)</label><div style="display:flex;gap:6px"><input id="tyUrl" class="in" readonly value="' + esc(tayangUrl(c)) + '"><button class="btn-sk btn-ghost" data-act="tySalin">' + ic('link-45deg') + ' Salin</button></div></div>' +
+    '<div class="box-soft"><b>Cara memakai</b><ol style="margin:6px 0 0;padding-left:20px"><li>Colok kabel HDMI ke TV, tekan <kbd>Windows</kbd>+<kbd>P</kbd> → <b>Perluas</b> (Mac: Pengaturan Layar → Gunakan sebagai tampilan terpisah).</li><li>Klik <b>Buka layar tayang</b>, seret jendela baru ke layar TV.</li><li>Tekan <kbd>F</kbd> atau klik dua kali untuk layar penuh. Jendela admin ini tetap dipakai mengisi skor — layar TV ikut berubah seketika.</li></ol><small class="muted">Layar tayang hanya menampilkan data yang sudah publik. Pakai tautan di atas bila TV memakai komputer / browser sendiri.</small></div>';
+}
+function tyModal() {
+  modal('Tayangkan ke layar', tyForm(), { lg: true, noFocus: true, foot: '<button class="btn-sk btn-ghost" data-act="mclose">Tutup</button><button class="btn-sk btn-gold" data-act="tyBuka">' + ic('box-arrow-up-right') + ' Buka layar tayang</button>' });
+}
+ACT.tyOpen = () => { const f = S.ui.fop || {}, c = S.ui.tyc = tyTersimpan(); c.ev = f.ev || c.ev || (activeEvent() || {}).ID || ''; if (f.kat && S.a.Kategori.some(k => k.ID === f.kat)) c.kat = f.kat; if (c.mode === 'nomor' && !c.kat) c.mode = 'auto'; tyModal(); };
+ACT.tyNomor = () => { const f = S.ui.fop || {}; if (!f.kat) { toast('Pilih nomor pertandingan dulu.', 'bad'); return; } const c = S.ui.tyc = Object.assign(tyTersimpan(), { ev: f.ev, mode: 'nomor', kat: f.kat }); tyBukaJendela(c); };
+INP.tyF = el => {
+  const c = S.ui.tyc, k = el.dataset.k; c[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'radio' ? el.value : k === 'rot' ? +el.value : el.value;
+  if (k === 'ev') { c.kat = ''; c.arena = ''; }
+  if (k === 'mode' && c.mode === 'nomor' && !c.kat) { const f = S.ui.fop || {}; c.kat = f.ev === c.ev && f.kat ? f.kat : ''; }
+  if (k === 'ev' || k === 'mode') { const b = $('#modalRoot .modal-b'); if (b) b.innerHTML = tyForm(); } else { const u = $('#tyUrl'); if (u) u.value = tayangUrl(c); }
+};
+function tyBukaJendela(c) {
+  lsSet(TY_CFG, JSON.stringify(c)); const u = tayangUrl(c);
+  let w = null; try { w = window.open(u, 'poi_tayang', 'popup=yes,width=1280,height=720'); } catch (e) {}
+  if (!w) { toast('Jendela baru diblokir browser. Izinkan pop-up untuk situs ini, atau salin tautan lalu buka di layar TV.', 'bad'); return false; }
+  try { w.focus(); } catch (e) {}
+  return true;
+}
+ACT.tyBuka = () => {
+  const c = S.ui.tyc; if (!c.ev) { toast('Pilih event dulu.', 'bad'); return; }
+  if (c.mode === 'nomor' && !c.kat) { toast('Pilih nomor pertandingan.', 'bad'); return; }
+  if (c.mode === 'arena' && !c.arena) { toast('Pilih arena.', 'bad'); return; }
+  if (tyBukaJendela(c)) toast('Layar tayang dibuka. Seret ke layar TV lalu tekan F untuk layar penuh.', 'ok');
+};
+ACT.tySalin = el => {
+  const u = $('#tyUrl'); if (!u) return; const c = S.ui.tyc; lsSet(TY_CFG, JSON.stringify(c));
+  const ok = () => toast('Tautan layar disalin.', 'ok'), cad = () => { u.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Salin manual: tekan Ctrl+C.', ''); } };
+  try { navigator.clipboard.writeText(u.value).then(ok, cad); } catch (e) { cad(); }
+};
 
 init();
 })();

@@ -10,7 +10,7 @@
  * Token sesi selalu di body POST, tidak pernah di URL.
  * ============================================================
  */
-const APP_VERSION = '5.3.4';
+const APP_VERSION = '5.3.5';
 let _IN_WEB = false, _NQ = 0, _VER_BUMPED = false;
 
 /** Daftar izin fungsi publik (sama dengan yang dulu dipanggil lewat google.script.run). */
