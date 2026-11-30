@@ -179,18 +179,20 @@ function apiCertIssue_(ctx, d) {
   const ev = byId_(readSheet_('Event'))[d.eventId]; if (!ev) return fail_('Event tidak ditemukan.');
   const jenis = d.jenis || 'semua', ada = readSheet_('Sertifikat').filter(function (s) { return s.EventID === ev.ID; });
   const kunci = {}; ada.forEach(function (s) { kunci[s.PesertaID + '|' + s.Jenis + '|' + (s.KategoriID || '')] = 1; });
-  let seq = 0; ada.forEach(function (s) { const m = /-(\d{4,6})$/.exec(s.NoSertifikat || ''); if (m) seq = Math.max(seq, Number(m[1])); });
+  let seq = Number(prop_('SRTSEQ_' + ev.ID, '0')) || 0; ada.forEach(function (s) { seq = Math.max(seq, sertNoSeq_(s.NoSertifikat)); });
   const kode = String(ev.Kode || 'EV').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), baru = [], t = todayStr_();
   const tambah = function (pid, j, kid, pr) { const k = pid + '|' + j + '|' + (kid || ''); if (kunci[k]) return; kunci[k] = 1; seq++; const no = 'SRT-' + kode + '-' + ('00000' + seq).slice(-5); baru.push({ ID: uid_('SRT'), PesertaID: pid, EventID: ev.ID, Jenis: j, NoSertifikat: no, FileID: '', NamaFile: '', Terbit: t, KategoriID: kid || '', Peringkat: pr ? String(pr) : '', Kode: qrSig_(no) }); };
   if (jenis === 'semua' || jenis === 'partisipasi') readSheet_('Pendaftaran').forEach(function (r) { if (r.EventID === ev.ID && r.Status === 'disetujui') tambah(r.PesertaID, 'partisipasi'); });
   if (jenis === 'semua' || jenis === 'prestasi') readSheet_('Hasil').forEach(function (h) { const pr = Number(h.Peringkat); if (h.EventID === ev.ID && pr >= 1 && pr <= 3) tambah(h.PesertaID, 'prestasi', h.KategoriID, pr); });
-  if (baru.length) upsertRows_('Sertifikat', baru);
+  if (baru.length) { upsertRows_('Sertifikat', baru); setProp_('SRTSEQ_' + ev.ID, seq); }
   catat_(ctx, 'Sertifikat:' + ev.ID, baru.length + ' e-sertifikat terbit');
   return ok_({ rows: baru }, baru.length + ' e-sertifikat diterbitkan.');
 }
 function dataSertifikat_(s, p) {
-  const ev = byId_(readSheet_('Event'))[s.EventID] || {}, k = byId_(readSheet_('Kategori'))[s.KategoriID] || {}, cb = byId_(readSheet_('Cabor'))[k.CaborID || String(ev.CaborIDs || '').split(',')[0]] || {}, sm = settingsMap_();
-  return Object.assign({ evId: s.EventID, no: s.NoSertifikat, kode: s.Kode || qrSig_(s.NoSertifikat), url: urlVerifikasi_(), jenis: s.Jenis, nama: p.Nama, instansi: p.SekolahNama || '', event: ev.Nama || '', tempat: ev.Lokasi || '', tanggal: ev.TglMulai || '', tanggalAkhir: ev.TglSelesai || '',
+  const ev = byId_(readSheet_('Event'))[s.EventID] || {}, k = byId_(readSheet_('Kategori'))[s.KategoriID] || {}, sm = settingsMap_();
+  const idCb = String(ev.CaborIDs || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+  const cb = byId_(readSheet_('Cabor'))[k.CaborID || (sertPetugas_(s) ? (idCb.length === 1 ? idCb[0] : '') : idCb[0])] || {};   // petugas: cabang hanya bila event satu cabor
+  return Object.assign({ evId: s.EventID, no: s.NoSertifikat, kode: s.Kode || qrSig_(s.NoSertifikat), url: urlVerifikasi_(), jenis: s.Jenis, nama: s.NamaCetak || p.Nama, instansi: s.InstansiCetak || p.SekolahNama || '', peran: s.Peran || '', event: ev.Nama || '', tempat: ev.Lokasi || '', tanggal: ev.TglMulai || '', tanggalAkhir: ev.TglSelesai || '',
     nomor: k.Nama ? namaNomor_(k) + (k.Grup ? ' — ' + k.Grup : '') : '', cabor: cb.Nama || '', peringkat: s.Peringkat || '', terbit: s.Terbit, ttdNama: sm.ttd_nama || '', ttdJabatan: sm.ttd_jabatan || 'Ketua Panitia', ttdKota: sm.ttd_kota || 'Jakarta', situs: sm.nama_situs || APP_NAME }, sertExtra_(s.EventID, s.Jenis));
 }
 
@@ -214,9 +216,13 @@ function cekKeaslian(kode) {
     if (sig && !sigOk) return ok_({ valid: false, alasan: 'Tanda tangan digital QR tidak cocok — dokumen kemungkinan dipalsukan atau diubah.' });
     const ev = byId_(readSheet_('Event')), ID = id.toUpperCase();
     const s = readSheet_('Sertifikat').filter(function (x) { return String(x.NoSertifikat).toUpperCase() === ID; })[0];
+    if (s && sertPetugas_(s)) {
+      const rev = Number(s.Revisi) > 0 ? [['Revisi', 'ke-' + Number(s.Revisi) + (s.Diubah ? ' · diperbarui ' + String(s.Diubah).slice(0, 10) : '')]] : [];
+      return ok_({ valid: true, jenis: 'Sertifikat ' + PETUGAS_JENIS[s.Jenis].toLowerCase(), no: s.NoSertifikat, viaQr: !!sigOk, rincian: [['Nama', s.NamaCetak || '-'], ['Instansi', s.InstansiCetak || '-'], ['Event', (ev[s.EventID] || {}).Nama || '-'], ['Peran', PETUGAS_JENIS[s.Jenis] + (s.Peran ? ' — ' + s.Peran : '')], ['Diterbitkan', s.Terbit]].concat(rev) });
+    }
     if (s) {
       const p = byId_(readSheet_('Peserta'))[s.PesertaID] || {}, k = byId_(readSheet_('Kategori'))[s.KategoriID] || {};
-      return ok_({ valid: true, jenis: 'Sertifikat ' + s.Jenis, no: s.NoSertifikat, viaQr: !!sigOk, rincian: [['Nama', p.Nama || '-'], ['Sekolah', p.SekolahNama || '-'], ['Event', (ev[s.EventID] || {}).Nama || '-'], ['Nomor', k.Nama ? namaNomor_(k) + (k.Grup ? ' · ' + k.Grup : '') : '-'], ['Prestasi', s.Peringkat ? 'Juara ' + s.Peringkat : 'Peserta'], ['Diterbitkan', s.Terbit]] });
+      return ok_({ valid: true, jenis: 'Sertifikat ' + s.Jenis, no: s.NoSertifikat, viaQr: !!sigOk, rincian: [['Nama', s.NamaCetak || p.Nama || '-'], ['Sekolah', s.InstansiCetak || p.SekolahNama || '-'], ['Event', (ev[s.EventID] || {}).Nama || '-'], ['Nomor', k.Nama ? namaNomor_(k) + (k.Grup ? ' · ' + k.Grup : '') : '-'], ['Prestasi', s.Peringkat ? 'Juara ' + s.Peringkat : 'Peserta'], ['Diterbitkan', s.Terbit]].concat(Number(s.Revisi) > 0 ? [['Revisi', 'ke-' + Number(s.Revisi) + (s.Diubah ? ' · diperbarui ' + String(s.Diubah).slice(0, 10) : '')]] : []) });
     }
     const pb = readSheet_('Pembayaran').filter(function (x) { return String(x.NoKwitansi).toUpperCase() === ID; });
     if (pb.length) {

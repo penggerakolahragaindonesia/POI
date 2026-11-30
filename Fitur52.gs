@@ -85,10 +85,17 @@ function apiLogoSimpan_(ctx, d) {
 // 4. TEMPLATE SERTIFIKAT per kejuaraan
 // sert_tpl = { '<EventID>' | '_': { umum|prestasi|partisipasi: { file, w, h, tata:{...} } } }
 // ════════════════════════════════════════════════════════
-const TPL_JENIS = ['umum', 'prestasi', 'partisipasi'];
-/** Template yang berlaku: event+jenis → event umum → semua event+jenis → semua event umum → null (desain bawaan). */
+// v5.3.8 — petugas non-atlet: jenis sertifikat panitia | wasit | juri | medis (disimpan di kolom Jenis)
+const PETUGAS_JENIS = { panitia: 'Panitia', wasit: 'Wasit', juri: 'Juri', medis: 'Tim Medis' };
+const PETUGAS_KARTU = { PANITIA: 'panitia', WASIT: 'wasit', JURI: 'juri', MEDIS: 'medis' };   // kategori ID Card → jenis sertifikat
+function adaKunci_(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function sertPetugas_(s) { return adaKunci_(PETUGAS_JENIS, String((s && s.Jenis) || '')); }
+const TPL_JENIS = ['umum', 'prestasi', 'partisipasi', 'petugas'].concat(Object.keys(PETUGAS_JENIS));
+/** Template yang berlaku: event+jenis → event umum → semua event+jenis → semua event umum → null (desain bawaan).
+ *  Petugas: event+jenis → event petugas → event umum → semua event+jenis → semua event petugas → semua event umum. */
 function sertTpl_(evId, jenis) {
-  const t = jsonSet_('sert_tpl', {}), cari = [[evId, jenis], [evId, 'umum'], ['_', jenis], ['_', 'umum']];
+  const t = jsonSet_('sert_tpl', {}), stf = adaKunci_(PETUGAS_JENIS, String(jenis));
+  const cari = stf ? [[evId, jenis], [evId, 'petugas'], [evId, 'umum'], ['_', jenis], ['_', 'petugas'], ['_', 'umum']] : [[evId, jenis], [evId, 'umum'], ['_', jenis], ['_', 'umum']];
   for (let i = 0; i < cari.length; i++) { const o = t[cari[i][0]] && t[cari[i][0]][cari[i][1]]; if (o && o.file) return o; }
   return null;
 }
@@ -841,3 +848,200 @@ function apiHasilImporTerap_(ctx, d) {
   } finally { lock.releaseLock(); }
 }
 function skorBaruSetKat_(rows) { const o = {}; rows.forEach(function (x) { o[x[2]] = 1; }); return o; }
+
+// ════════════════════════════════════════════════════════
+// KELOLA SERTIFIKAT (v5.3.7) — ubah isi · hapus satu · hapus terpilih · hapus semua
+//   Sertifikat digital selalu dibaca langsung dari data atlet. Kolom NamaCetak / InstansiCetak hanya
+//   dipakai bila admin perlu menulis ejaan yang berbeda khusus di sertifikat (kosong = ikut data atlet).
+// ════════════════════════════════════════════════════════
+const SERT_MAKS_HAPUS = 500;
+/** Pilihan penyaring jenis: tiap jenis + kelompok 'atlet' (prestasi & partisipasi) dan 'petugas' (panitia, wasit, juri, medis). */
+const SERT_JENIS_FILTER = ['prestasi', 'partisipasi', 'atlet', 'petugas'].concat(Object.keys(PETUGAS_JENIS));
+function sertJenisCocok_(s, j) { if (!j || j === 'semua') return true; if (j === 'petugas') return sertPetugas_(s); if (j === 'atlet') return !sertPetugas_(s); return s.Jenis === j; }
+/** Nomor urut dari nomor otomatis SRT-KODE-00001. Nomor manual (CERT-…, kustom) tidak ikut dihitung. */
+function sertNoSeq_(no) { const m = /^SRT-.+-(\d{4,6})$/.exec(String(no || '')); return m ? Number(m[1]) : 0; }
+/** Ingat nomor urut tertinggi per event supaya nomor otomatis (SRT-…) yang sudah dihapus tidak dipakai ulang. */
+function sertSeqCatat_(rows) {
+  const maks = {};
+  rows.forEach(function (s) { const n = sertNoSeq_(s.NoSertifikat); if (n) maks[s.EventID] = Math.max(maks[s.EventID] || 0, n); });
+  Object.keys(maks).forEach(function (ev) { const k = 'SRTSEQ_' + ev; if (maks[ev] > (Number(prop_(k, '0')) || 0)) setProp_(k, maks[ev]); });
+}
+/** Hapus baris sertifikat sekaligus (satu kali tulis) lalu buang berkas Drive-nya dengan batas waktu. */
+function sertHapusBaris_(rows) {
+  if (!rows.length) return { n: 0, berkas: 0, sisaBerkas: 0 };
+  const buang = {}; rows.forEach(function (s) { buang[s.ID] = 1; });
+  sertSeqCatat_(rows);
+  const sisa = readSheet_('Sertifikat').filter(function (s) { return !buang[s.ID]; }), dipakai = {};
+  sisa.forEach(function (s) { if (s.FileID) dipakai[s.FileID] = 1; });
+  rewrite_('Sertifikat', sisa.map(function (s) { return toRow_('Sertifikat', s); }));
+  const t0 = Date.now(); let ber = 0, belum = 0;
+  rows.forEach(function (s) {
+    if (!s.FileID || dipakai[s.FileID]) return; ber++;
+    if (Date.now() - t0 > 15000) { belum++; return; }   // jangan menahan kunci terlalu lama
+    try { DriveApp.getFileById(s.FileID).setTrashed(true); } catch (e) { belum++; }
+  });
+  return { n: rows.length, berkas: ber, sisaBerkas: belum };
+}
+function sertPesanHapus_(r) {
+  return r.n + ' sertifikat dihapus.' + (r.sisaBerkas ? ' ' + r.sisaBerkas + ' berkas di Google Drive belum terbuang (tidak memengaruhi sistem; hapus manual dari folder sertifikat bila perlu).' : '');
+}
+function sertRingkasNo_(rows) {
+  const no = rows.slice(0, 4).map(function (s) { return s.NoSertifikat; }).join(', ');
+  return rows.length + ' sertifikat: ' + no + (rows.length > 4 ? ', …' : '');
+}
+
+function apiCertDeleteMany_(ctx, d) {
+  const ids = (Array.isArray(d.ids) ? d.ids : []).map(function (x) { return String(x); }).filter(Boolean), pilih = {};
+  if (!ids.length) return fail_('Pilih sertifikat yang akan dihapus.');
+  if (ids.length > SERT_MAKS_HAPUS) return fail_('Maksimal ' + SERT_MAKS_HAPUS + ' sertifikat sekali hapus. Untuk jumlah besar gunakan "Hapus semua".');
+  ids.forEach(function (i) { pilih[i] = 1; });
+  const rows = readSheet_('Sertifikat').filter(function (s) { return pilih[s.ID]; });
+  if (!rows.length) return fail_('Sertifikat tidak ditemukan (mungkin sudah dihapus).');
+  const r = sertHapusBaris_(rows);
+  catat_(ctx, 'Sertifikat:hapus', 'hapus ' + sertRingkasNo_(rows));
+  return ok_({ ids: rows.map(function (s) { return s.ID; }), n: r.n, sisaBerkas: r.sisaBerkas }, sertPesanHapus_(r));
+}
+
+function apiCertDeleteAll_(ctx, d) {
+  if (String(d.konfirmasi || '').trim().toUpperCase() !== 'HAPUS') return fail_('Ketik HAPUS untuk mengonfirmasi penghapusan.');
+  const evId = clean_(d.eventId, 60), jenis = SERT_JENIS_FILTER.indexOf(d.jenis) >= 0 ? d.jenis : 'semua', tipe = ['digital', 'berkas'].indexOf(d.tipe) >= 0 ? d.tipe : 'semua';
+  if (!evId) return fail_('Pilih event, atau pilih "Semua event".');
+  const ev = byId_(readSheet_('Event'));
+  if (evId !== '*' && !ev[evId]) return fail_('Event tidak ditemukan.');
+  const rows = readSheet_('Sertifikat').filter(function (s) {
+    return (evId === '*' || s.EventID === evId) && sertJenisCocok_(s, jenis) && (tipe === 'semua' || (tipe === 'digital' ? !s.FileID : !!s.FileID));
+  });
+  if (!rows.length) return fail_('Tidak ada sertifikat yang cocok dengan pilihan tersebut.');
+  const r = sertHapusBaris_(rows);
+  if (d.resetNomor) {   // opsional: mulai penomoran otomatis dari awal (hanya aman bila belum ada yang dicetak/dibagikan)
+    const evs = {}; rows.forEach(function (s) { evs[s.EventID] = 1; });
+    const sisa = readSheet_('Sertifikat');
+    Object.keys(evs).forEach(function (e) {
+      let m = 0; sisa.forEach(function (s) { if (s.EventID === e) m = Math.max(m, sertNoSeq_(s.NoSertifikat)); });
+      if (m) setProp_('SRTSEQ_' + e, m); else delProp_('SRTSEQ_' + e);
+    });
+  }
+  catat_(ctx, 'Sertifikat:hapusSemua', 'hapus semua (' + (evId === '*' ? 'semua event' : (ev[evId] || {}).Nama) + ' • ' + jenis + ' • ' + tipe + (d.resetNomor ? ' • nomor diulang' : '') + ') ' + r.n + ' sertifikat');
+  return ok_({ n: r.n, sisaBerkas: r.sisaBerkas }, sertPesanHapus_(r));
+}
+
+function apiCertUpdate_(ctx, d) {
+  const semua = readSheet_('Sertifikat'), s = semua.filter(function (x) { return x.ID === String(d.id || ''); })[0];
+  if (!s) return fail_('Sertifikat tidak ditemukan (mungkin sudah dihapus).');
+  const p = byId_(readSheet_('Peserta'))[s.PesertaID] || {}, stf = sertPetugas_(s), digital = !s.FileID, n = Object.assign({}, s), ubah = [];
+  const set = function (k, v, label) { v = String(v === undefined || v === null ? '' : v); if (String(s[k] || '') !== v) { n[k] = v; ubah.push(label + ': ' + (s[k] || '—') + ' → ' + (v || '—')); } };
+  if (d.noSertifikat !== undefined) {
+    const no = clean_(d.noSertifikat, 60).replace(/\s+/g, '');
+    if (no !== String(s.NoSertifikat)) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,59}$/.test(no)) return fail_('Nomor sertifikat 3–60 karakter: huruf, angka, minus (-) atau garis bawah (_), tanpa spasi dan titik.');
+      if (semua.some(function (x) { return x.ID !== s.ID && String(x.NoSertifikat).toUpperCase() === no.toUpperCase(); })) return fail_('Nomor ' + no + ' sudah dipakai sertifikat lain.');
+      set('NoSertifikat', no, 'Nomor');
+    }
+  }
+  if (d.jenis !== undefined) {
+    if (stf) { if (!adaKunci_(PETUGAS_JENIS, String(d.jenis))) return fail_('Jenis petugas harus panitia, wasit, juri, atau medis.'); }
+    else if (['prestasi', 'partisipasi'].indexOf(d.jenis) < 0) return fail_('Jenis harus prestasi atau partisipasi.');
+    set('Jenis', d.jenis, 'Jenis');
+  }
+  if (d.terbit !== undefined) {
+    const t = clean_(d.terbit, 10);
+    const tt = t.split('-').map(Number), dt = new Date(Date.UTC(tt[0], (tt[1] || 1) - 1, tt[2] || 1));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t) || dt.getUTCFullYear() !== tt[0] || dt.getUTCMonth() !== tt[1] - 1 || dt.getUTCDate() !== tt[2]) return fail_('Tanggal terbit tidak valid (format tahun-bulan-tanggal).');
+    set('Terbit', t, 'Tanggal terbit');
+  }
+  if (stf) {
+    if (d.namaCetak !== undefined) { const v = rapiPetugas_(d.namaCetak, 120); if (!v) return fail_('Nama penerima wajib diisi.'); set('NamaCetak', v, 'Nama'); }
+    if (d.instansiCetak !== undefined) set('InstansiCetak', rapiPetugas_(d.instansiCetak, 160), 'Instansi');
+    if (d.peran !== undefined) set('Peran', rapiPetugas_(d.peran, 80), 'Peran');
+  } else if (digital) {
+    if (n.Jenis === 'partisipasi') { set('Peringkat', '', 'Peringkat'); set('KategoriID', '', 'Nomor lomba'); }
+    else {
+      if (d.peringkat !== undefined) { const pr = Number(d.peringkat); if (!(pr >= 1 && pr <= 3 && pr === Math.floor(pr))) return fail_('Peringkat harus 1, 2, atau 3.'); set('Peringkat', String(pr), 'Peringkat'); }
+      if (d.kategoriId !== undefined) {
+        const k = byId_(readSheet_('Kategori'))[d.kategoriId];
+        if (!k || k.EventID !== s.EventID) return fail_('Nomor lomba tidak ditemukan pada event ini.');
+        set('KategoriID', k.ID, 'Nomor lomba');
+      }
+      if (!n.Peringkat) return fail_('Sertifikat prestasi wajib punya peringkat (1–3).');
+      if (!n.KategoriID) return fail_('Sertifikat prestasi wajib punya nomor lomba.');
+    }
+    if (d.namaCetak !== undefined) { let v = clean_(d.namaCetak, 120); if (v === String(p.Nama || '')) v = ''; set('NamaCetak', v, 'Nama di sertifikat'); }
+    if (d.instansiCetak !== undefined) { let v = clean_(d.instansiCetak, 160); if (v === String(p.SekolahNama || '')) v = ''; set('InstansiCetak', v, 'Sekolah/instansi di sertifikat'); }
+  }
+  if (stf) {
+    if (semua.some(function (x) { return x.ID !== s.ID && x.EventID === s.EventID && sertPetugas_(x) && kunciPetugas_(x.Jenis, x.NamaCetak, x.Peran) === kunciPetugas_(n.Jenis, n.NamaCetak, n.Peran); }))
+      return fail_(n.NamaCetak + ' sudah punya sertifikat ' + PETUGAS_JENIS[n.Jenis].toLowerCase() + (n.Peran ? ' dengan peran yang sama' : '') + ' di event ini.');
+  } else if (semua.some(function (x) { return x.ID !== s.ID && x.PesertaID === s.PesertaID && x.EventID === s.EventID && x.Jenis === n.Jenis && String(x.KategoriID || '') === String(n.KategoriID || ''); }))
+    return fail_('Atlet ini sudah punya sertifikat ' + n.Jenis + (n.KategoriID ? ' untuk nomor lomba yang sama' : '') + '.');
+  if (d.file && !digital) { const f = simpanBerkas_('sertifikat', d.file.name, d.file.mime, d.file.b64); n.FileID = f.getId(); n.NamaFile = clean_(d.file.name, 80); ubah.push('Berkas diganti'); }
+  if (!ubah.length) return ok_({ rec: s, tidakBerubah: true }, 'Tidak ada yang berubah.');
+  if (digital || s.Kode) n.Kode = qrSig_(n.NoSertifikat);
+  n.Revisi = String((Number(s.Revisi) || 0) + 1); n.Diubah = nowStr_();
+  upsertRows_('Sertifikat', [n]);
+  if (n.FileID !== s.FileID && s.FileID) { try { DriveApp.getFileById(s.FileID).setTrashed(true); } catch (e) {} }
+  if (d.kabari && p.Email) {
+    enqueueMail_(p.Email, 'Sertifikat Anda diperbarui', emailHtml_('Sertifikat diperbarui', '<p>Halo <b>' + esc_(p.Nama) + '</b>, sertifikat Anda telah diperbaiki panitia. Unduh versi terbaru melalui menu <b>Sertifikat Saya</b>; salinan lama yang sudah dicetak mungkin tidak lagi lolos pengecekan QR.</p>'));
+    try { kirimAntrean_(3); } catch (e) {}
+  }
+  catat_(ctx, 'Sertifikat:' + s.ID, (p.Nama || s.NamaCetak || s.PesertaID) + ' • ' + ubah.join('; ').slice(0, 360));
+  return ok_({ rec: n, perubahan: ubah }, 'Sertifikat diperbarui (revisi ke-' + n.Revisi + ').');
+}
+
+// ════════════════════════════════════════════════════════
+// SERTIFIKAT PETUGAS (v5.3.8) — panitia · wasit · juri · tim medis
+//   Memakai sheet, nomor (SRT-KODE-00001), QR, template, ubah & hapus yang sama dengan sertifikat atlet.
+//   PesertaID kosong; nama penerima di NamaCetak, instansi di InstansiCetak, peran/jabatan di Peran.
+//   Sumber penerima: ID Card aktif (kategori PANITIA/WASIT/JURI/MEDIS) atau daftar nama yang ditempel admin.
+// ════════════════════════════════════════════════════════
+const PETUGAS_MAKS = 500;
+/** Rapikan isian teks: spasi ganda/tab/baris baru menjadi satu spasi (nama sering ditempel dari Excel). */
+function rapiPetugas_(v, maks) { return clean_(String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' '), maks); }
+function normPetugas_(v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+/** Kunci keunikan: satu orang boleh punya beberapa sertifikat bila jenis atau perannya berbeda. */
+function kunciPetugas_(jenis, nama, peran) { return String(jenis) + '|' + normPetugas_(nama) + '|' + normPetugas_(peran); }
+function apiCertIssueStaff_(ctx, d) {
+  const ev = byId_(readSheet_('Event'))[d.eventId]; if (!ev) return fail_('Event tidak ditemukan.');
+  const dariKartu = d.sumber === 'kartu', semua = readSheet_('Sertifikat'), ada = semua.filter(function (s) { return s.EventID === ev.ID; });
+  const kunci = {}, kunciKartu = {};
+  ada.forEach(function (s) { if (!sertPetugas_(s)) return; kunci[kunciPetugas_(s.Jenis, s.NamaCetak, s.Peran)] = 1; if (s.KartuID) kunciKartu[s.KartuID + '|' + s.Jenis] = 1; });
+  const calon = []; let kosong = 0;
+  if (dariKartu) {
+    const hanya = adaKunci_(PETUGAS_JENIS, String(d.jenis || '')) ? d.jenis : '';
+    readSheet_('IDCard').forEach(function (c) {
+      if (c.EventID !== ev.ID || c.Status !== 'aktif') return;
+      const j = PETUGAS_KARTU[String(c.Kategori).toUpperCase()]; if (!j || (hanya && j !== hanya)) return;
+      const nama = rapiPetugas_(c.Nama, 120); if (!nama) { kosong++; return; }
+      calon.push({ jenis: j, nama: nama, peran: rapiPetugas_(c.Jabatan, 80), instansi: rapiPetugas_(c.Instansi, 160), kartu: c.ID });
+    });
+    if (!calon.length) return fail_('Tidak ada ID Card ' + (hanya ? PETUGAS_JENIS[hanya].toLowerCase() : 'panitia, wasit, juri, atau tim medis') + ' yang aktif di event ini. Tambahkan di menu ID Card, atau pakai "Tempel daftar nama".');
+  } else {
+    if (!adaKunci_(PETUGAS_JENIS, String(d.jenis || ''))) return fail_('Pilih jenis: panitia, wasit, juri, atau tim medis.');
+    const orang = Array.isArray(d.orang) ? d.orang : [];
+    if (!orang.length) return fail_('Daftar nama masih kosong.');
+    if (orang.length > PETUGAS_MAKS) return fail_('Maksimal ' + PETUGAS_MAKS + ' nama sekali terbit. Bagi daftar menjadi beberapa kali.');
+    orang.forEach(function (o) {
+      const nama = rapiPetugas_(o && o.nama, 120); if (!nama) { kosong++; return; }
+      calon.push({ jenis: d.jenis, nama: nama, peran: rapiPetugas_(o.peran, 80), instansi: rapiPetugas_(o.instansi, 160), kartu: '' });
+    });
+    if (!calon.length) return fail_('Tidak ada nama yang bisa dibaca.');
+  }
+  if (calon.length > PETUGAS_MAKS) return fail_('Terlalu banyak penerima sekaligus (' + calon.length + '). Pilih satu jenis dulu agar tidak lebih dari ' + PETUGAS_MAKS + '.');
+  let seq = Number(prop_('SRTSEQ_' + ev.ID, '0')) || 0; ada.forEach(function (s) { seq = Math.max(seq, sertNoSeq_(s.NoSertifikat)); });
+  const kode = String(ev.Kode || 'EV').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), baru = [], lewati = [], t = todayStr_();
+  calon.forEach(function (c) {
+    const k = kunciPetugas_(c.jenis, c.nama, c.peran);
+    if (kunci[k] || (c.kartu && kunciKartu[c.kartu + '|' + c.jenis])) { lewati.push(c.nama); return; }
+    kunci[k] = 1; seq++;
+    const no = 'SRT-' + kode + '-' + ('00000' + seq).slice(-5);
+    baru.push({ ID: uid_('SRT'), PesertaID: '', EventID: ev.ID, Jenis: c.jenis, NoSertifikat: no, FileID: '', NamaFile: '', Terbit: t, KategoriID: '', Peringkat: '', Kode: qrSig_(no),
+      NamaCetak: c.nama, InstansiCetak: c.instansi, Peran: c.peran, KartuID: c.kartu });
+  });
+  if (baru.length) { upsertRows_('Sertifikat', baru); setProp_('SRTSEQ_' + ev.ID, seq); }
+  const per = {}; baru.forEach(function (s) { per[s.Jenis] = (per[s.Jenis] || 0) + 1; });
+  const rinci = Object.keys(per).map(function (j) { return PETUGAS_JENIS[j].toLowerCase() + ' ' + per[j]; }).join(', ');
+  catat_(ctx, 'Sertifikat:' + ev.ID, baru.length + ' sertifikat petugas terbit' + (rinci ? ' (' + rinci + ')' : '') + (lewati.length ? ', ' + lewati.length + ' dilewati' : ''));
+  const pesan = baru.length
+    ? baru.length + ' sertifikat petugas diterbitkan (' + rinci + ').' + (lewati.length ? ' ' + lewati.length + ' dilewati karena sudah punya sertifikat.' : '') + (kosong ? ' ' + kosong + ' baris tanpa nama diabaikan.' : '')
+    : 'Tidak ada sertifikat baru: semua ' + lewati.length + ' nama sudah punya sertifikat.';
+  return ok_({ rows: baru, baru: baru.length, dilewati: lewati.length, namaDilewati: lewati.slice(0, 8), kosong: kosong }, pesan);
+}

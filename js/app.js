@@ -1647,10 +1647,8 @@ ROUTES['a-sert'] = {
   admin: true, roles: ['super', 'pengisi'], title: 'Sertifikat', keep: true,
   render(el) {
     const C = S.cert = S.cert || { files: [], ev: (activeEvent() || {}).ID || '', jenis: 'prestasi' };
-    const list = S.a.Sertifikat.slice().sort((a, b) => a.Terbit < b.Terbit ? 1 : -1).slice(0, 100);
-    el.innerHTML = '<div class="adm-h"><div><h1>Sertifikat</h1><div class="muted">Unggah berkas; sistem mencocokkan nama berkas dengan No. KTA / ID / nama atlet.</div></div></div><div class="card-sk edge-red" style="margin-bottom:16px"><div class="grid g3"><div class="fld"><label for="ctEv">Event</label><select id="ctEv" class="in" data-ch="ctF" data-k="ev">' + selOpts(evOpts(), C.ev, 'Pilih event…') + '</select></div><div class="fld"><label for="ctJ">Jenis</label><select id="ctJ" class="in" data-ch="ctF" data-k="jenis">' + selOpts([['prestasi', 'Prestasi (juara)'], ['partisipasi', 'Partisipasi']], C.jenis, '') + '</select></div><div class="fld"><label for="ctFiles">Berkas (PDF/JPG/PNG, boleh banyak)</label><input id="ctFiles" class="in" type="file" multiple accept="application/pdf,image/*" data-ch="ctPick"></div></div><div id="ctPrev"></div></div><h3 style="margin-bottom:8px">Sertifikat terbit (' + S.a.Sertifikat.length + ')</h3>' +
-      (list.length ? '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt"><thead><tr><th>Atlet</th><th>Event</th><th>Jenis</th><th>No.</th><th>Terbit</th><th></th></tr></thead><tbody>' + list.map(s => '<tr><td data-l="Atlet"><b>' + esc((IX.pes[s.PesertaID] || {}).Nama || s.PesertaID) + '</b></td><td data-l="Event">' + esc((IX.ev[s.EventID] || {}).Nama || '') + '</td><td data-l="Jenis">' + esc(s.Jenis) + '</td><td data-l="No." class="tab-num">' + esc(s.NoSertifikat) + '</td><td data-l="Terbit">' + esc(fdate(s.Terbit)) + '</td><td data-l="" class="r"><button class="icon-btn" style="color:var(--red)" data-act="ctDel" data-id="' + esc(s.ID) + '" aria-label="Hapus sertifikat">' + ic('trash3') + '</button></td></tr>').join('') + '</tbody></table></div></div>' : empty('award', 'Belum ada sertifikat.')) + '</div>';
-    ctPrev();
+    el.innerHTML = '<div class="adm-h"><div><h1>Sertifikat</h1><div class="muted">Unggah berkas; sistem mencocokkan nama berkas dengan No. KTA / ID / nama atlet.</div></div></div><div class="card-sk edge-red" style="margin-bottom:16px"><div class="grid g3"><div class="fld"><label for="ctEv">Event</label><select id="ctEv" class="in" data-ch="ctF" data-k="ev">' + selOpts(evOpts(), C.ev, 'Pilih event…') + '</select></div><div class="fld"><label for="ctJ">Jenis</label><select id="ctJ" class="in" data-ch="ctF" data-k="jenis">' + selOpts([['prestasi', 'Prestasi (juara)'], ['partisipasi', 'Partisipasi']], C.jenis, '') + '</select></div><div class="fld"><label for="ctFiles">Berkas (PDF/JPG/PNG, boleh banyak)</label><input id="ctFiles" class="in" type="file" multiple accept="application/pdf,image/*" data-ch="ctPick"></div></div><div id="ctPrev"></div></div><div id="sertKelola"></div>';
+    ctPrev(); sertKelolaRender();
   }
 };
 INP.ctF = el => { S.cert[el.dataset.k] = el.value; };
@@ -1671,7 +1669,6 @@ ACT.ctGo = async el => {
   }
   done(); toast(ok + ' sertifikat terunggah.', ok ? 'ok' : 'bad'); C.files = []; await reloadAdmin(); mount('a-sert', true);
 };
-ACT.ctDel = el => confirmBox('Hapus sertifikat ini beserta berkasnya?', () => { const id = el.dataset.id, prev = S.a.Sertifikat.slice(); S.a.Sertifikat = S.a.Sertifikat.filter(s => s.ID !== id); afterLocal(); persist('cert.delete', { id }, { rollback: () => { S.a.Sertifikat = prev; afterLocal(); }, ok: () => toast('Sertifikat dihapus.', 'ok') }); }, 'Hapus');
 
 /* ══ PENGATURAN & KEAMANAN ══ */
 const AKM_OPT = [['otomatis', 'Otomatis — terbatas bila semua pendaftaran ditutup'], ['normal', 'Selalu normal (peserta bebas mengubah data)'], ['terbatas', 'Selalu terbatas (hanya unduh & ajukan perubahan)']];
@@ -2251,10 +2248,13 @@ ACT.vfCek = async el => {
 };
 
 /* ══ PDF dokumen: e-sertifikat, invoice, kwitansi (canvas → JPEG → PDF) ══ */
-function pdfCanvas(cv, wmm, hmm) { return new Promise(ok => cv.toBlob(b => b.arrayBuffer().then(buf => ok(makePdf([{ W: wmm * MM, H: hmm * MM, items: [{ img: { bytes: new Uint8Array(buf), w: cv.width, h: cv.height }, x: 0, y: 0, w: wmm * MM, h: hmm * MM }] }]))), 'image/jpeg', 0.9)); }
+function pdfCanvas(cv, wmm, hmm, halaman) { return new Promise(ok => cv.toBlob(b => b.arrayBuffer().then(buf => { const pg = { W: wmm * MM, H: hmm * MM, items: [{ img: { bytes: new Uint8Array(buf), w: cv.width, h: cv.height }, x: 0, y: 0, w: wmm * MM, h: hmm * MM }] }; ok(halaman ? pg : makePdf([pg])); }), 'image/jpeg', 0.9)); }   // halaman=true → kembalikan satu halaman (untuk PDF gabungan)
 function txtC(c, t, x, y, font, color, align, maxW) { c.font = font; c.fillStyle = color || '#1A1A1A'; c.textAlign = align || 'left'; c.textBaseline = 'alphabetic'; let s = String(t == null ? '' : t); if (maxW) while (s.length > 3 && c.measureText(s).width > maxW) s = s.slice(0, -2) + '…'; c.fillText(s, x, y); }
-async function sertPdf(g) {
-  if (g.tpl && g.tpl.file) return sertTplPdf(g);                       // v5.2: template unggahan Super Admin
+/** v5.3.8 — petugas non-atlet: jenis sertifikat → label (disimpan di kolom Jenis). */
+const PETUGAS = { panitia: 'Panitia', wasit: 'Wasit', juri: 'Juri', medis: 'Tim Medis' };
+const petugasJenis = j => Object.prototype.hasOwnProperty.call(PETUGAS, String(j));
+async function sertPdf(g, halaman) {
+  if (g.tpl && g.tpl.file) return sertTplPdf(g, halaman);                       // v5.2: template unggahan Super Admin
   const lgs = await siapLogo('sertifikat', g.evId, g.logos);
   await Promise.all([needLib('qr').catch(() => {}), logoImg(), idFonts()]);
   const W = 2339, H = 1654, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'), B = '"Barlow Condensed","Arial Narrow",sans-serif', I = 'Inter,Arial,sans-serif';
@@ -2265,22 +2265,22 @@ async function sertPdf(g) {
   if (lgs && lgs.length) drawLogos(c, lgs, W / 2, 130, lgs.length > 1 ? 190 : 220, W - 700, 'center');
   else if (S_IMG.__logo) c.drawImage(S_IMG.__logo, W / 2 - 110, 120, 220, 220);
   txtC(c, String(g.situs || '').toUpperCase(), W / 2, 395, '700 44px ' + B, '#1F4A3A', 'center');
-  const pres = g.jenis === 'prestasi';
+  const stf = petugasJenis(g.jenis) ? PETUGAS[g.jenis] : '', pres = g.jenis === 'prestasi';
   txtC(c, 'SERTIFIKAT', W / 2, 540, '700 150px ' + B, '#123A2D', 'center');
-  txtC(c, pres ? 'PENGHARGAAN PRESTASI' : 'KEIKUTSERTAAN', W / 2, 610, '700 52px ' + B, '#B8860B', 'center');
+  txtC(c, stf ? 'PENGHARGAAN ' + stf.toUpperCase() : pres ? 'PENGHARGAAN PRESTASI' : 'KEIKUTSERTAAN', W / 2, 610, '700 52px ' + B, '#B8860B', 'center');
   txtC(c, 'diberikan kepada', W / 2, 700, '400 40px ' + I, '#5B6470', 'center');
   let fs = 120; c.font = '700 ' + fs + 'px ' + B; while (fs > 70 && c.measureText(String(g.nama).toUpperCase()).width > W - 500) { fs -= 4; c.font = '700 ' + fs + 'px ' + B; }
   txtC(c, String(g.nama).toUpperCase(), W / 2, 830, '700 ' + fs + 'px ' + B, '#1A1A1A', 'center'); c.fillStyle = '#FEBD01'; c.fillRect(W / 2 - 420, 862, 840, 6);
   if (g.instansi) txtC(c, g.instansi, W / 2, 925, '600 40px ' + I, '#1F4A3A', 'center');
-  const l1 = pres ? 'sebagai JUARA ' + g.peringkat + (g.nomor ? ' — ' + g.nomor : '') : 'sebagai peserta' + (g.cabor ? ' cabang olahraga ' + g.cabor : '');
-  txtC(c, l1, W / 2, 1010, (pres ? '700 52px ' : '400 42px ') + (pres ? B : I), pres ? '#123A2D' : '#1A1A1A', 'center', W - 400);
+  const l1 = stf ? 'sebagai ' + (g.peran || stf) + (g.cabor ? ' cabang olahraga ' + g.cabor : '') : pres ? 'sebagai JUARA ' + g.peringkat + (g.nomor ? ' — ' + g.nomor : '') : 'sebagai peserta' + (g.cabor ? ' cabang olahraga ' + g.cabor : ''), tebal = pres || !!stf;
+  txtC(c, l1, W / 2, 1010, (tebal ? '700 52px ' : '400 42px ') + (tebal ? B : I), tebal ? '#123A2D' : '#1A1A1A', 'center', W - 400);
   txtC(c, 'pada ' + g.event, W / 2, 1080, '600 40px ' + I, '#1A1A1A', 'center', W - 400);
   txtC(c, [g.tempat, frange(g.tanggal, g.tanggalAkhir)].filter(Boolean).join(' • '), W / 2, 1135, '400 34px ' + I, '#5B6470', 'center', W - 400);
   txtC(c, (g.ttdKota || '') + ', ' + fdate(g.terbit), W - 520, 1270, '400 32px ' + I, '#1A1A1A', 'center'); txtC(c, g.ttdJabatan || 'Ketua Panitia', W - 520, 1315, '600 32px ' + I, '#1A1A1A', 'center');
   c.strokeStyle = '#1A1A1A'; c.lineWidth = 2; c.beginPath(); c.moveTo(W - 760, 1470); c.lineTo(W - 280, 1470); c.stroke(); txtC(c, g.ttdNama || '(.................................)', W - 520, 1510, '700 34px ' + I, '#1A1A1A', 'center');
   const q = qrUrl(g.no, g.kode); if (window.qrcode) { c.fillStyle = '#fff'; c.fillRect(150, 1200, 300, 300); drawQR(c, q, 160, 1210, 280); }
   txtC(c, g.no, 300, 1550, '700 28px ' + I, '#1A1A1A', 'center'); txtC(c, 'Pindai untuk verifikasi keaslian', 300, 1585, '400 22px ' + I, '#5B6470', 'center');
-  return pdfCanvas(cv, 297, 210);
+  return pdfCanvas(cv, 297, 210, halaman);
 }
 /** Invoice (tagihan) dan kwitansi (bukti lunas) A4. */
 async function dokPdf(o) {
@@ -3172,10 +3172,9 @@ ROUTES['a-sert'].title = 'E-Sertifikat';
 ROUTES['a-sert'].render = function (el) {
   _sertRender(el); const ev = (S.cert || {}).ev || (activeEvent() || {}).ID || '', gen = (S.a.Sertifikat || []).filter(s => !s.FileID);
   el.querySelector('.adm-h').insertAdjacentHTML('afterend', '<div class="card-sk" style="margin-bottom:16px;border-top:4px solid var(--gold)"><h3>' + ic('qr-code') + ' E-sertifikat digital ber-QR</h3><p class="muted" style="font-size:13px">Terbitkan otomatis untuk semua peserta sah (partisipasi) dan peraih podium (prestasi). Atlet mengunduh sendiri di menu E-Sertifikat; keaslian dicek lewat QR.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select class="in" style="max-width:340px" id="ceEv">' + selOpts(evOpts(), ev, 'Pilih event') + '</select><select class="in" style="max-width:220px" id="ceJ">' + selOpts([['semua', 'Partisipasi + prestasi'], ['prestasi', 'Prestasi saja'], ['partisipasi', 'Partisipasi saja']], 'semua', '') + '</select><button class="btn-sk btn-red" data-act="ceIssue">' + ic('magic') + ' Terbitkan</button><span class="muted" style="font-size:12px">' + gen.length + ' e-sertifikat digital terbit</span></div></div>');
-  $$('tbody tr', el).forEach(tr => { const b = tr.querySelector('[data-act="ctDel"]'); const s = b && (S.a.Sertifikat || []).find(x => x.ID === b.dataset.id); if (s && !s.FileID) b.insertAdjacentHTML('beforebegin', '<button class="btn-sk btn-ghost btn-sm" data-act="cePdf" data-id="' + esc(s.ID) + '">' + ic('file-earmark-pdf') + ' PDF</button> '); });
 };
 ACT.ceIssue = el => { const ev = $('#ceEv').value; if (!ev) { toast('Pilih event.', 'bad'); return; } const done = busy(el, 'Menerbitkan…'); persist('cert.issue', { eventId: ev, jenis: $('#ceJ').value }, { ok: r => { done(); toast(r.message, 'ok'); reloadAdmin().then(() => mount('a-sert', true)); }, rollback: done }); };
-function sertData(s) { const p = S.a.Peserta.find(x => x.ID === s.PesertaID) || {}, e = S.a.Event.find(x => x.ID === s.EventID) || {}, k = S.a.Kategori.find(x => x.ID === s.KategoriID) || {}, cb = (S.a.Cabor || []).find(c => c.ID === (k.CaborID || evCabor(e)[0])) || {}; return { no: s.NoSertifikat, kode: s.Kode, jenis: s.Jenis, nama: p.Nama || s.PesertaID, instansi: p.SekolahNama || '', event: e.Nama || '', tempat: e.Lokasi || '', tanggal: e.TglMulai, tanggalAkhir: e.TglSelesai, nomor: k.Nama ? nomorNama(k) + (k.Grup ? ' — ' + k.Grup : '') : '', cabor: cb.Nama || '', peringkat: s.Peringkat, terbit: s.Terbit, ttdNama: set('ttd_nama'), ttdJabatan: set('ttd_jabatan') || 'Ketua Panitia', ttdKota: set('ttd_kota') || 'Jakarta', situs: set('nama_situs') || SITE, evId: s.EventID, tpl: sertTplLokal(s.EventID, s.Jenis), logos: logoIds('sertifikat', s.EventID) }; }
+function sertData(s) { const p = S.a.Peserta.find(x => x.ID === s.PesertaID) || {}, e = S.a.Event.find(x => x.ID === s.EventID) || {}, k = S.a.Kategori.find(x => x.ID === s.KategoriID) || {}, ec = evCabor(e), cb = (S.a.Cabor || []).find(c => c.ID === (k.CaborID || (petugasJenis(s.Jenis) ? (ec.length === 1 ? ec[0] : '') : ec[0]))) || {}; return { no: s.NoSertifikat, kode: s.Kode, jenis: s.Jenis, peran: s.Peran || '', nama: s.NamaCetak || p.Nama || s.PesertaID, instansi: s.InstansiCetak || p.SekolahNama || '', event: e.Nama || '', tempat: e.Lokasi || '', tanggal: e.TglMulai, tanggalAkhir: e.TglSelesai, nomor: k.Nama ? nomorNama(k) + (k.Grup ? ' — ' + k.Grup : '') : '', cabor: cb.Nama || '', peringkat: s.Peringkat, terbit: s.Terbit, ttdNama: set('ttd_nama'), ttdJabatan: set('ttd_jabatan') || 'Ketua Panitia', ttdKota: set('ttd_kota') || 'Jakarta', situs: set('nama_situs') || SITE, evId: s.EventID, tpl: sertTplLokal(s.EventID, s.Jenis), logos: logoIds('sertifikat', s.EventID) }; }
 ACT.cePdf = async el => { const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return; const d = busy(el, '…'); try { saveBlob(await sertPdf(sertData(s)), s.NoSertifikat + '.pdf'); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ DASHBOARD: tugas per peran ══ */
@@ -3825,15 +3824,15 @@ ACT.ipSimpan = el => ipKirim(S.ipos.p.map(v => Math.round(v * 1000) / 1000).join
 ACT.ipAuto = el => ipKirim('', el);
 
 /* ══ 4. TEMPLATE SERTIFIKAT ══ */
-const TPL_FIELD = [['nama', 'Nama penerima'], ['predikat', 'Predikat (Juara … / Peserta)'], ['nomor', 'Nomor / cabang olahraga'], ['instansi', 'Sekolah / instansi'], ['event', 'Nama kejuaraan'], ['tanggal', 'Tempat & tanggal kejuaraan'], ['ttd', 'Kota & tanggal terbit'], ['no', 'Nomor sertifikat'], ['qr', 'QR verifikasi'], ['logo', 'Logo (dari pengaturan logo)'], ['judul', 'Teks bebas']];
+const TPL_FIELD = [['nama', 'Nama penerima'], ['predikat', 'Predikat (Juara … / Peserta / Wasit …)'], ['nomor', 'Nomor / cabang olahraga / peran petugas'], ['instansi', 'Sekolah / instansi'], ['event', 'Nama kejuaraan'], ['tanggal', 'Tempat & tanggal kejuaraan'], ['ttd', 'Kota & tanggal terbit'], ['no', 'Nomor sertifikat'], ['qr', 'QR verifikasi'], ['logo', 'Logo (dari pengaturan logo)'], ['judul', 'Teks bebas']];
 const TPL_DEF = { nama: { x: .5, y: .47, s: .075, b: 1, f: 'judul', w: .8 }, predikat: { x: .5, y: .56, s: .036, b: 1, f: 'judul', c: '#123A2D' }, nomor: { x: .5, y: .615, s: .028 }, instansi: { x: .5, y: .665, s: .028, c: '#1F4A3A' }, event: { x: .5, y: .715, s: .026, on: 0 }, tanggal: { x: .5, y: .76, s: .022, on: 0, c: '#5B6470' },
   ttd: { x: .76, y: .8, s: .022, on: 0 }, no: { x: .12, y: .955, s: .016 }, qr: { x: .12, y: .83, s: .17 }, logo: { x: .5, y: .1, s: .11, on: 0, w: .6 }, judul: { x: .5, y: .2, s: .05, on: 0, f: 'judul', b: 1, t: 'SERTIFIKAT' } };
 function tataLengkap(t) { const o = {}; TPL_FIELD.forEach(([k]) => { o[k] = Object.assign({ x: .5, y: .5, s: .03, c: '#1A1A1A', a: 'center', b: 0, on: 1, f: 'teks', w: .8, t: '' }, TPL_DEF[k], (t || {})[k] || {}); }); return o; }
-function sertTplLokal(evId, jenis) { const t = jsonSet('sert_tpl', {}), cari = [[evId, jenis], [evId, 'umum'], ['_', jenis], ['_', 'umum']]; for (const [e, j] of cari) { const o = t[e] && t[e][j]; if (o && o.file) return o; } return null; }
+function sertTplLokal(evId, jenis) { const t = jsonSet('sert_tpl', {}), cari = petugasJenis(jenis) ? [[evId, jenis], [evId, 'petugas'], [evId, 'umum'], ['_', jenis], ['_', 'petugas'], ['_', 'umum']] : [[evId, jenis], [evId, 'umum'], ['_', jenis], ['_', 'umum']]; for (const [e, j] of cari) { const o = t[e] && t[e][j]; if (o && o.file) return o; } return null; }
 function tplTeks(k, f, g) {
-  const pres = g.jenis === 'prestasi', isi = { nama: String(g.nama || '').toUpperCase(), juara: g.peringkat || '', nomor: g.nomor || '', cabor: g.cabor || '', instansi: g.instansi || '', event: g.event || '', tempat: g.tempat || '', tanggal: frange(g.tanggal, g.tanggalAkhir), no: g.no || '', kota: g.ttdKota || '', terbit: fdate(g.terbit) };
+  const pres = g.jenis === 'prestasi', stf = petugasJenis(g.jenis) ? PETUGAS[g.jenis] : '', isi = { nama: String(g.nama || '').toUpperCase(), juara: g.peringkat || '', nomor: g.nomor || '', cabor: g.cabor || '', instansi: g.instansi || '', event: g.event || '', tempat: g.tempat || '', tanggal: frange(g.tanggal, g.tanggalAkhir), no: g.no || '', kota: g.ttdKota || '', terbit: fdate(g.terbit), peran: g.peran || '', jenis: stf };
   if (f.t) return f.t.replace(/\{(\w+)\}/g, (m, x) => isi[x] !== undefined ? isi[x] : m);
-  return { nama: isi.nama, predikat: pres ? 'sebagai JUARA ' + isi.juara : 'sebagai PESERTA', nomor: pres ? [isi.nomor, isi.cabor].filter(Boolean).join(' • ') : isi.cabor ? 'cabang olahraga ' + isi.cabor : '', instansi: isi.instansi, event: isi.event, tanggal: [isi.tempat, isi.tanggal].filter(Boolean).join(', '), ttd: [isi.kota, isi.terbit].filter(Boolean).join(', '), no: 'No. ' + isi.no, judul: '' }[k] || '';
+  return { nama: isi.nama, predikat: stf ? 'sebagai ' + stf.toUpperCase() : pres ? 'sebagai JUARA ' + isi.juara : 'sebagai PESERTA', nomor: stf ? [isi.peran, isi.cabor].filter(Boolean).join(' • ') : pres ? [isi.nomor, isi.cabor].filter(Boolean).join(' • ') : isi.cabor ? 'cabang olahraga ' + isi.cabor : '', instansi: isi.instansi, event: isi.event, tanggal: [isi.tempat, isi.tanggal].filter(Boolean).join(', '), ttd: [isi.kota, isi.terbit].filter(Boolean).join(', '), no: 'No. ' + isi.no, judul: '' }[k] || '';
 }
 function sertTplGambar(c, W, H, img, tata, g, lgs, sel) {
   c.drawImage(img, 0, 0, W, H);
@@ -3850,24 +3849,26 @@ function sertTplGambar(c, W, H, img, tata, g, lgs, sel) {
     if (sel === k) { c.save(); c.strokeStyle = '#C8102E'; c.setLineDash([10, 6]); c.lineWidth = Math.max(2, W / 600); const bw = k === 'qr' ? sz : k === 'logo' ? f.w * W : Math.min(f.w * W, Math.max(sz * 3, c.measureText(tplTeks(k, f, g) || 'Contoh').width)), bx = k === 'qr' || f.a === 'center' ? x - bw / 2 : f.a === 'right' ? x - bw : x; c.strokeRect(bx - 6, y - sz / 2 - 6, bw + 12, sz + 12); c.restore(); }
   });
 }
-async function sertTplPdf(g) {
+async function sertTplPdf(g, halaman) {
   await Promise.all([needLib('qr').catch(() => {}), idFonts(), muatAset([g.tpl.file])]);
   const img = S_IMG[g.tpl.file]; if (!img) throw new Error('Template sertifikat gagal dimuat. Coba lagi.');
   const lgs = await siapLogo('sertifikat', g.evId, g.logos), sk = Math.min(1, 3508 / Math.max(img.width, img.height)), W = Math.round(img.width * sk), H = Math.round(img.height * sk);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; sertTplGambar(cv.getContext('2d'), W, H, img, tataLengkap(g.tpl.tata), g, lgs);
-  return W >= H ? pdfCanvas(cv, 297, 210) : pdfCanvas(cv, 210, 297);
+  return W >= H ? pdfCanvas(cv, 297, 210, halaman) : pdfCanvas(cv, 210, 297, halaman);
 }
-const TPL_JENIS_L = [['umum', 'Semua jenis (prestasi & partisipasi)'], ['prestasi', 'Khusus prestasi (juara)'], ['partisipasi', 'Khusus partisipasi (peserta)']];
+const TPL_JENIS_L = [['umum', 'Semua jenis (atlet & petugas)'], ['prestasi', 'Khusus prestasi (juara)'], ['partisipasi', 'Khusus partisipasi (peserta)'], ['petugas', 'Semua petugas (panitia, wasit, juri, tim medis)'], ['panitia', 'Khusus panitia'], ['wasit', 'Khusus wasit'], ['juri', 'Khusus juri'], ['medis', 'Khusus tim medis']];
+const tpeContohAwal = j => petugasJenis(j) ? j : j === 'petugas' ? 'wasit' : j === 'partisipasi' ? 'partisipasi' : 'prestasi';
 function tpeContohOpsi() {
-  const T = S.tpe, o = [['prestasi', 'Contoh: juara'], ['partisipasi', 'Contoh: peserta']];
-  (S.a.Sertifikat || []).filter(s => !s.FileID && (!T.ev || s.EventID === T.ev) && (T.jenis === 'umum' || s.Jenis === T.jenis)).sort((a, b) => String(b.Terbit).localeCompare(String(a.Terbit)) || String(b.NoSertifikat).localeCompare(String(a.NoSertifikat))).slice(0, 25)
-    .forEach(s => { const p = (S.a.Peserta || []).find(x => x.ID === s.PesertaID) || {}; o.push(['real:' + s.ID, 'Asli: ' + (p.Nama || s.PesertaID) + ' — ' + (s.Jenis === 'prestasi' ? 'juara ' + (s.Peringkat || '') : 'peserta')]); });
+  const T = S.tpe, o = [['prestasi', 'Contoh: juara'], ['partisipasi', 'Contoh: peserta']].concat(Object.keys(PETUGAS).map(j => [j, 'Contoh: ' + PETUGAS[j].toLowerCase()]));
+  (S.a.Sertifikat || []).filter(s => !s.FileID && (!T.ev || s.EventID === T.ev) && (T.jenis === 'umum' || (T.jenis === 'petugas' ? petugasJenis(s.Jenis) : s.Jenis === T.jenis))).sort((a, b) => String(b.Terbit).localeCompare(String(a.Terbit)) || String(b.NoSertifikat).localeCompare(String(a.NoSertifikat))).slice(0, 25)
+    .forEach(s => { const p = (S.a.Peserta || []).find(x => x.ID === s.PesertaID) || {}; o.push(['real:' + s.ID, 'Asli: ' + (s.NamaCetak || p.Nama || s.PesertaID) + ' — ' + (petugasJenis(s.Jenis) ? PETUGAS[s.Jenis].toLowerCase() : s.Jenis === 'prestasi' ? 'juara ' + (s.Peringkat || '') : 'peserta')]); });
   return o;
 }
 function contohSert(ev) {
   const c = S.tpe.contoh || 'prestasi';
   if (/^real:/.test(c)) { const s = (S.a.Sertifikat || []).find(x => x.ID === c.slice(5)); if (s) return Object.assign(sertData(s), { tpl: null }); }
-  return { no: 'SRT-' + (String((ev && ev.Kode) || 'EVENT').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'EVENT') + '-00001', kode: 'CONTOH', jenis: c === 'partisipasi' ? 'partisipasi' : 'prestasi', nama: 'Nama Atlet Contoh', instansi: 'SMP Negeri 1 Contoh', event: (ev && ev.Nama) || 'Kejuaraan Contoh 2026', tempat: (ev && ev.Lokasi) || 'GOR Contoh', tanggal: (ev && ev.TglMulai) || today(), tanggalAkhir: (ev && ev.TglSelesai) || '', nomor: 'Kata Perorangan Putra', cabor: 'Shorinji Kempo', peringkat: '1', terbit: today(), ttdKota: set('ttd_kota') || 'Jakarta', evId: ev ? ev.ID : '' };
+  const stf = petugasJenis(c);
+  return { no: 'SRT-' + (String((ev && ev.Kode) || 'EVENT').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'EVENT') + '-00001', kode: 'CONTOH', jenis: stf ? c : c === 'partisipasi' ? 'partisipasi' : 'prestasi', peran: stf ? ({ panitia: 'Ketua Pelaksana', wasit: 'Wasit Lapangan', juri: 'Juri Kata', medis: 'Dokter Pertandingan' })[c] : '', nama: stf ? 'Nama Petugas Contoh' : 'Nama Atlet Contoh', instansi: stf ? 'Panitia Pelaksana' : 'SMP Negeri 1 Contoh', event: (ev && ev.Nama) || 'Kejuaraan Contoh 2026', tempat: (ev && ev.Lokasi) || 'GOR Contoh', tanggal: (ev && ev.TglMulai) || today(), tanggalAkhir: (ev && ev.TglSelesai) || '', nomor: stf ? '' : 'Kata Perorangan Putra', cabor: 'Shorinji Kempo', peringkat: stf ? '' : '1', terbit: today(), ttdKota: set('ttd_kota') || 'Jakarta', evId: ev ? ev.ID : '' };
 }
 S.tpe = null;
 function tpeMuat() {
@@ -3884,7 +3885,7 @@ ROUTES['a-sertpl'] = {
     el.innerHTML = '<div class="adm-h"><div><h1>Template sertifikat per kejuaraan</h1><div class="muted">Cukup unggah gambar desain sertifikat — nama, predikat, nomor, instansi, QR, dan nomor sertifikat <b>ditata & disimpan otomatis</b>, lalu terisi sendiri untuk tiap atlet. Letak masih bisa disesuaikan.</div></div><div class="adm-actions">' + (T.menyimpan ? '<span class="pill pill-warn">' + ic('arrow-repeat') + ' Menyimpan otomatis…</span>' : '') + (T.img ? '<button class="btn-sk btn-ghost" data-act="tpeAuto">' + ic('magic') + ' Atur otomatis</button>' : '') + (T.fileId ? '<button class="btn-sk btn-ghost" data-act="tpeHapus">' + ic('trash3') + ' Hapus template</button>' : '') + '<button class="btn-sk btn-ghost" data-act="tpeUji"' + (T.img ? '' : ' disabled') + '>' + ic('file-earmark-pdf') + ' Uji PDF</button><button class="btn-sk btn-red" data-act="tpeSimpan"' + (T.img && (T.ubah || T.file) ? '' : ' disabled') + '>' + ic('check-lg') + ' Simpan template</button></div></div>' +
       '<div class="card-sk" style="margin-bottom:14px"><div class="grid g3"><div class="fld"><label for="tpEv">Kejuaraan</label><select id="tpEv" class="in" data-ch="tpeF" data-k="ev">' + selOpts(evPilihan(), T.ev, 'Semua kejuaraan (bawaan)') + '</select></div><div class="fld"><label for="tpJ">Dipakai untuk</label><select id="tpJ" class="in" data-ch="tpeF" data-k="jenis">' + selOpts(TPL_JENIS_L, T.jenis, '') + '</select></div><div class="fld"><label for="tpGb">Gambar template ' + (T.fileId ? '<span class="pill pill-ok">tersimpan</span>' : '') + '</label><label class="drop" for="tpGb" style="padding:10px">' + ic('cloud-arrow-up') + ' <b>' + (T.file ? esc(T.file.name) + ' (belum disimpan)' : T.fileId ? 'Ganti gambar…' : 'Pilih JPG / PNG — langsung ditata otomatis') + '</b></label><input id="tpGb" type="file" hidden accept="image/png,image/jpeg" data-ch="tpeUp"></div></div>' +
       '<details class="faq-g"' + (T.img ? '' : ' open') + '><summary><b>' + ic('info-circle') + ' Ketentuan gambar template</b></summary><ul class="muted" style="font-size:13px;margin:8px 0 0">' +
-      '<li>Ukuran A4 <b>mendatar 3508 × 2480 px</b> (300 dpi) — atau tegak 2480 × 3508 px. Minimal 1000 × 700 px. Rasio harus A4 (1 : 1,414) agar PDF tidak gepeng.</li><li>Format JPG atau PNG, maks ±6 MB. Gambar otomatis diperkecil ke 3508 px sisi terpanjang.</li><li><b>Kosongkan</b> area untuk nama, predikat (juara/peserta), nomor pertandingan, instansi, dan kotak QR (±4 × 4 cm, sudut kiri bawah disarankan). Jangan menulis nama/nomor sertifikat di desain.</li><li>Judul, logo, tanda tangan, dan stempel boleh menyatu di desain. Bila ingin logo dari pengaturan "Logo & Identitas", aktifkan isian <i>Logo</i>.</li><li>Teks bebas boleh memakai penanda: {nama} {juara} {nomor} {cabor} {instansi} {event} {tempat} {tanggal} {no} {kota} {terbit}.</li><li>Urutan pemakaian: template kejuaraan + jenis → template kejuaraan "semua jenis" → template bawaan semua kejuaraan → desain standar sistem.</li></ul></details></div>' +
+      '<li>Ukuran A4 <b>mendatar 3508 × 2480 px</b> (300 dpi) — atau tegak 2480 × 3508 px. Minimal 1000 × 700 px. Rasio harus A4 (1 : 1,414) agar PDF tidak gepeng.</li><li>Format JPG atau PNG, maks ±6 MB. Gambar otomatis diperkecil ke 3508 px sisi terpanjang.</li><li><b>Kosongkan</b> area untuk nama, predikat (juara/peserta), nomor pertandingan, instansi, dan kotak QR (±4 × 4 cm, sudut kiri bawah disarankan). Jangan menulis nama/nomor sertifikat di desain.</li><li>Judul, logo, tanda tangan, dan stempel boleh menyatu di desain. Bila ingin logo dari pengaturan "Logo & Identitas", aktifkan isian <i>Logo</i>.</li><li>Teks bebas boleh memakai penanda: {nama} {juara} {nomor} {cabor} {instansi} {event} {tempat} {tanggal} {no} {kota} {terbit} {peran} {jenis}.</li><li>Urutan pemakaian: template kejuaraan + jenis → (khusus petugas: template kejuaraan "semua petugas") → template kejuaraan "semua jenis" → template bawaan semua kejuaraan → desain standar sistem. Untuk panitia, wasit, juri, dan tim medis, isian <i>Predikat</i> berbunyi "sebagai WASIT" dan isian <i>Nomor</i> memuat peran (mis. Wasit Lapangan).</li></ul></details></div>' +
       (T.img ? '<div class="split tpe-split"><div class="card-sk"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px"><b>Pratinjau — seret isian untuk memindahkan</b><select class="in" style="max-width:260px" data-ch="tpeContoh" aria-label="Contoh data">' + selOpts(tpeContohOpsi(), T.contoh, '') + '</select></div><canvas id="tpeCv" class="tpe-cv" role="img" aria-label="Pratinjau sertifikat"></canvas><div class="muted" style="font-size:12px;margin-top:6px">Ukuran ' + T.w + ' × ' + T.h + ' px' + (Math.abs(T.w / T.h - 1.414) > 0.05 && Math.abs(T.h / T.w - 1.414) > 0.05 ? ' • <span class="err-t">rasio bukan A4</span>' : '') + '</div>' + tpeInfoHtml(T) + '</div>' +
         '<div class="card-sk"><h3>Isian</h3><div class="tpe-list">' + TPL_FIELD.map(([k, l]) => '<label class="tpe-it' + (T.sel === k ? ' on' : '') + '"><input type="radio" name="tpeSel" data-ch="tpeSel" value="' + k + '"' + (T.sel === k ? ' checked' : '') + '><span style="flex:1">' + l + '</span><input type="checkbox" title="Tampilkan" data-ch="tpeOn" data-k="' + k + '"' + (T.tata[k].on ? ' checked' : '') + ' aria-label="Tampilkan ' + l + '"></label>').join('') + '</div>' +
         '<div class="box-soft" style="margin-top:10px"><b>' + esc((TPL_FIELD.find(x => x[0] === T.sel) || [])[1]) + '</b><div class="grid g2" style="margin-top:8px">' +
@@ -3914,8 +3915,8 @@ function tpeGambar() {
   }
   if (logoIds('sertifikat', T.ev) && T.tata.logo.on && lgs.length < (logoIds('sertifikat', T.ev) || []).length) siapLogo('sertifikat', T.ev).then(() => tpeGambar());
 }
-INP.tpeF = el => { S.tpe[el.dataset.k] = el.value; S.tpe.info = null; S.tpe.contoh = 'prestasi'; tpeMuat(); mount('a-sertpl', true); };
-ACT.tpeBuka = el => { S.tpe.ev = el.dataset.e; S.tpe.jenis = el.dataset.j; S.tpe.info = null; S.tpe.contoh = 'prestasi'; tpeMuat(); mount('a-sertpl', true); };
+INP.tpeF = el => { S.tpe[el.dataset.k] = el.value; S.tpe.info = null; S.tpe.contoh = tpeContohAwal(S.tpe.jenis); tpeMuat(); mount('a-sertpl', true); };
+ACT.tpeBuka = el => { S.tpe.ev = el.dataset.e; S.tpe.jenis = el.dataset.j; S.tpe.info = null; S.tpe.contoh = tpeContohAwal(el.dataset.j); tpeMuat(); mount('a-sertpl', true); };
 INP.tpeSel = el => { S.tpe.sel = el.value; mount('a-sertpl', true); };
 INP.tpeContoh = el => { S.tpe.contoh = el.value; tpeGambar(); };
 INP.tpeOn = el => { S.tpe.tata[el.dataset.k].on = el.checked ? 1 : 0; S.tpe.ubah = true; S.tpe.rev = (S.tpe.rev || 0) + 1; S.tpe.manual = true; mount('a-sertpl', true); };
@@ -4261,7 +4262,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.3.6';
+const FE_VER = '5.3.8';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -4955,6 +4956,294 @@ ACT.ihLihat = () => navigateTo('klasemen', {});
 ACT.ihContoh = () => {
   const csv = '﻿No;Jenis;Nomor;Kontingen;Nama;Babak1;Final;NilaiAkhir;Keterangan;Peringkat\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 01;Budi Santoso (6 KYU);;262;262;MEDALI EMAS (JUARA 1);1\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 02;Andi Pratama (7 KYU);;258;258;MEDALI PERAK (JUARA 2);2\r\n2;Embu;Embu Berpasangan Kyu 6 - Kyu 5 (Kelas 3 - 4 SD);SDN Contoh 01;Sari Dewi / Rina Putri;;240;240;MEDALI EMAS (JUARA 1);1\r\n';
   saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'contoh-impor-hasil.csv');
+};
+/* ══ v5.3.7 — KELOLA SERTIFIKAT (v5.3.8: termasuk sertifikat petugas — panitia, wasit, juri, tim medis) ══
+ * Di menu E-Sertifikat: cari/saring daftar sertifikat, ubah isi (nama & sekolah di sertifikat, jenis, peringkat, nomor lomba,
+ * tanggal, nomor sertifikat, atau ganti berkas), hapus satu, hapus beberapa yang dicentang, dan hapus semua (Super Admin).
+ * Sertifikat digital selalu dibaca dari data atlet; kolom NamaCetak/InstansiCetak hanya dipakai bila ejaan di sertifikat
+ * perlu berbeda (kosong = ikut data atlet). Server menjaga: nomor unik, QR dihitung ulang, nomor otomatis tidak dipakai ulang.
+ */
+S.sk = { ev: '', jenis: '', tipe: '', q: '', lim: 100, sel: {} };
+const SK_MAKS = 500;
+const sertNamaTampil = s => s.NamaCetak || (IX.pes[s.PesertaID] || {}).Nama || s.PesertaID;
+const SK_JENIS = [['atlet', 'Semua atlet (prestasi & partisipasi)'], ['prestasi', '— Prestasi (juara)'], ['partisipasi', '— Partisipasi'], ['petugas', 'Semua petugas'], ['panitia', '— Panitia'], ['wasit', '— Wasit'], ['juri', '— Juri'], ['medis', '— Tim Medis']];
+const skJenisCocok = (s, j) => !j || (j === 'petugas' ? petugasJenis(s.Jenis) : j === 'atlet' ? !petugasJenis(s.Jenis) : s.Jenis === j);
+const skCocok = (s, f) => (!f.ev || f.ev === '*' || s.EventID === f.ev) && skJenisCocok(s, f.jenis) && (!f.tipe || (f.tipe === 'digital' ? !s.FileID : !!s.FileID));
+function skRows() {
+  const K = S.sk, q = K.q.trim().toLowerCase();
+  return (S.a.Sertifikat || []).filter(s => skCocok(s, K) && (!q || sertNamaTampil(s).toLowerCase().includes(q) || ((IX.pes[s.PesertaID] || {}).Nama || '').toLowerCase().includes(q) || String(s.NoSertifikat).toLowerCase().includes(q) || String(s.Peran || '').toLowerCase().includes(q)))
+    .sort((a, b) => String(b.Terbit).localeCompare(String(a.Terbit)) || String(b.NoSertifikat).localeCompare(String(a.NoSertifikat)));
+}
+function sertKelolaRender() {
+  const box = $('#sertKelola'); if (!box) return; const K = S.sk;
+  box.innerHTML = '<div class="sk-head"><h3>' + ic('award') + ' Sertifikat terbit <span id="skN" class="muted"></span></h3><div class="muted" style="font-size:13px">Ubah isi dengan tombol pensil, hapus satu per satu, centang beberapa lalu <b>Hapus terpilih</b>, atau <b>Hapus semua</b> (khusus Super Admin).</div></div>' +
+    '<div class="sk-filter"><div class="fld"><label for="skEv">Event</label><select id="skEv" class="in" data-ch="skF" data-k="ev">' + selOpts(evOpts(), K.ev, 'Semua event') + '</select></div>' +
+    '<div class="fld"><label for="skJ">Jenis</label><select id="skJ" class="in" data-ch="skF" data-k="jenis">' + selOpts(SK_JENIS, K.jenis, 'Semua jenis') + '</select></div>' +
+    '<div class="fld"><label for="skT">Bentuk</label><select id="skT" class="in" data-ch="skF" data-k="tipe">' + selOpts([['digital', 'Digital (ber-QR)'], ['berkas', 'Berkas unggahan']], K.tipe, 'Semua bentuk') + '</select></div>' +
+    '<div class="fld"><label for="skQ">Cari nama atau nomor</label><input id="skQ" class="in" type="search" placeholder="mis. Budi, Wasit, atau SRT-JBD26-00012" value="' + esc(K.q) + '" data-in="skQ" autocomplete="off"></div></div>' +
+    '<div id="skList"></div>';
+  skList();
+}
+INP.skF = el => { S.sk[el.dataset.k] = el.value; S.sk.lim = 100; S.sk.sel = {}; skList(); };
+INP.skQ = el => { S.sk.q = el.value; S.sk.lim = 100; S.sk.sel = {}; skList(); };
+function skBaris(s) {
+  const K = S.sk, p = IX.pes[s.PesertaID] || {}, ev = IX.ev[s.EventID] || {}, dig = !s.FileID, rev = Number(s.Revisi) || 0, stf = petugasJenis(s.Jenis), ubahNama = !stf && s.NamaCetak && s.NamaCetak !== p.Nama;
+  return '<tr' + (K.sel[s.ID] ? ' class="sk-on"' : '') + '><td data-l="" class="sk-c"><input type="checkbox" data-ch="skPick" data-id="' + esc(s.ID) + '"' + (K.sel[s.ID] ? ' checked' : '') + ' aria-label="Pilih sertifikat ' + esc(sertNamaTampil(s)) + '"></td>' +
+    '<td data-l="Penerima"><b>' + esc(sertNamaTampil(s)) + '</b>' + (ubahNama ? ' <span class="pill pill-revisi" title="Nama di sertifikat berbeda dari data atlet (' + esc(p.Nama || '') + ')">ejaan diubah</span>' : '') + '<div class="muted" style="font-size:12px">' + esc(stf ? [s.Peran, s.InstansiCetak].filter(Boolean).join(' · ') : (s.InstansiCetak || p.SekolahNama || '')) + '</div></td>' +
+    '<td data-l="Event">' + esc(ev.Nama || '') + '</td>' +
+    '<td data-l="Jenis">' + (stf ? '<span class="pill pill-ok">' + esc(PETUGAS[s.Jenis]) + '</span>' : s.Jenis === 'prestasi' ? '<span class="pill pill-gold">Prestasi' + (s.Peringkat ? ' · Juara ' + esc(s.Peringkat) : '') + '</span>' : '<span class="pill pill-gray">Partisipasi</span>') + ' <span class="pill ' + (dig ? 'pill-navy' : 'pill-up') + '">' + (dig ? 'Digital' : 'Berkas') + '</span></td>' +
+    '<td data-l="No." class="tab-num">' + esc(s.NoSertifikat) + (rev ? ' <span class="pill pill-revisi" title="Terakhir diubah ' + esc(String(s.Diubah || '').slice(0, 16)) + '">Rev. ' + rev + '</span>' : '') + '</td>' +
+    '<td data-l="Terbit">' + esc(fdate(s.Terbit)) + '</td>' +
+    '<td data-l="" class="r sk-act">' + (dig ? '<button class="btn-sk btn-ghost btn-sm" data-act="cePdf" data-id="' + esc(s.ID) + '" aria-label="Unduh PDF ' + esc(sertNamaTampil(s)) + '">' + ic('file-earmark-pdf') + ' PDF</button> ' : '') +
+    '<button class="icon-btn" data-act="skEdit" data-id="' + esc(s.ID) + '" aria-label="Ubah sertifikat ' + esc(sertNamaTampil(s)) + '" title="Ubah isi">' + ic('pencil-square') + '</button>' +
+    '<button class="icon-btn" style="color:var(--danger)" data-act="skHapus" data-id="' + esc(s.ID) + '" aria-label="Hapus sertifikat ' + esc(sertNamaTampil(s)) + '" title="Hapus">' + ic('trash3') + '</button></td></tr>';
+}
+function skList() {
+  const K = S.sk, box = $('#skList'); if (!box) return;
+  const all = S.a.Sertifikat || [], ada = {}; all.forEach(s => ada[s.ID] = 1); Object.keys(K.sel).forEach(i => { if (!ada[i]) delete K.sel[i]; });
+  const rows = skRows(), tampil = rows.slice(0, K.lim), n = $('#skN'); if (n) n.textContent = '(' + (rows.length === all.length ? all.length : rows.length + ' dari ' + all.length) + ')';
+  box.innerHTML = '<div id="skBulk" class="sk-bulk"></div>' + (rows.length
+    ? '<div class="tbl-wrap"><div class="tbl-scroll"><table class="t rt"><thead><tr><th></th><th>Penerima</th><th>Event</th><th>Jenis</th><th>No.</th><th>Terbit</th><th></th></tr></thead><tbody>' + tampil.map(skBaris).join('') + '</tbody></table></div></div>' +
+      (rows.length > tampil.length ? '<div style="text-align:center;margin-top:10px"><button class="btn-sk btn-ghost" data-act="skMore">Tampilkan ' + Math.min(100, rows.length - tampil.length) + ' lagi (sisa ' + (rows.length - tampil.length) + ')</button></div>' : '')
+    : empty('award', all.length ? 'Tidak ada sertifikat yang cocok dengan penyaring.' : 'Belum ada sertifikat.'));
+  skBulk();
+}
+function skBulk() {
+  const K = S.sk, bar = $('#skBulk'); if (!bar) return; const rows = skRows(), n = Object.keys(K.sel).length, nDig = rows.filter(s => K.sel[s.ID] && !s.FileID).length, semua = rows.length > 0 && rows.every(s => K.sel[s.ID]);
+  bar.innerHTML = '<label class="chk"><input type="checkbox" data-ch="skAll"' + (semua ? ' checked' : '') + (rows.length ? '' : ' disabled') + '><span>Pilih semua hasil (' + rows.length + ')</span></label>' +
+    '<span class="sk-sel">' + (n ? n + ' dipilih' : 'Belum ada yang dicentang') + '</span>' +
+    '<button class="btn-sk btn-ghost btn-sm" data-act="skPdfPilih"' + (nDig ? '' : ' disabled') + ' title="Satu berkas PDF berisi semua sertifikat digital yang dicentang, siap dicetak">' + ic('file-earmark-pdf') + ' Unduh PDF terpilih' + (nDig ? ' (' + nDig + ')' : '') + '</button>' +
+    '<button class="btn-sk btn-danger btn-sm" data-act="skHapusPilih"' + (n ? '' : ' disabled') + '>' + ic('trash3') + ' Hapus terpilih' + (n ? ' (' + n + ')' : '') + '</button>' +
+    (S.me.role === 'super' ? '<button class="btn-sk btn-ghost btn-sm sk-bahaya" data-act="skHapusSemua">' + ic('exclamation-triangle') + ' Hapus semua…</button>' : '');
+}
+INP.skPick = el => { const K = S.sk; if (el.checked) K.sel[el.dataset.id] = 1; else delete K.sel[el.dataset.id]; const tr = el.closest('tr'); if (tr) tr.classList.toggle('sk-on', el.checked); skBulk(); };
+INP.skAll = el => { const K = S.sk; K.sel = {}; if (el.checked) skRows().forEach(s => K.sel[s.ID] = 1); skList(); };
+ACT.skMore = () => { S.sk.lim += 100; skList(); };
+
+/* ── hapus satu ── */
+ACT.skHapus = el => {
+  const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return;
+  confirmBox('Hapus sertifikat ' + s.NoSertifikat + ' milik ' + sertNamaTampil(s) + '? ' + (s.FileID ? 'Berkas unggahannya ikut dibuang dari Google Drive.' : petugasJenis(s.Jenis) ? 'Nomor ini tidak dipakai lagi; QR pada salinan cetaknya tidak lagi sah. Tombol "Terbitkan dari ID Card" dapat membuat sertifikat baru (nomor baru).' : 'Atlet tidak lagi bisa mengunduhnya. Tombol "Terbitkan" dapat membuat sertifikat baru (nomor baru) bila data hasilnya masih ada.'), () => {
+    const id = s.ID, prev = S.a.Sertifikat.slice(); S.a.Sertifikat = S.a.Sertifikat.filter(x => x.ID !== id); delete S.sk.sel[id]; afterLocal(); skList();
+    persist('cert.delete', { id }, { rollback: () => { S.a.Sertifikat = prev; afterLocal(); skList(); }, ok: () => toast('Sertifikat dihapus.', 'ok') });
+  }, 'Hapus');
+};
+
+/* ── hapus terpilih ── */
+ACT.skHapusPilih = () => {
+  const ids = Object.keys(S.sk.sel); if (!ids.length) return;
+  if (ids.length > SK_MAKS) { toast('Maksimal ' + SK_MAKS + ' sertifikat sekali hapus. Persempit pilihan atau gunakan "Hapus semua".', 'bad'); return; }
+  confirmBox('Hapus ' + ids.length + ' sertifikat yang dicentang? Tindakan ini tidak bisa dibatalkan.', () => {
+    const prev = S.a.Sertifikat.slice(), gone = {}; ids.forEach(i => gone[i] = 1);
+    S.a.Sertifikat = S.a.Sertifikat.filter(x => !gone[x.ID]); S.sk.sel = {}; afterLocal(); skList();
+    persist('cert.deleteMany', { ids }, { rollback: () => { S.a.Sertifikat = prev; afterLocal(); skList(); }, ok: r => toast(r.message || 'Sertifikat dihapus.', 'ok') });
+  }, 'Hapus ' + ids.length + ' sertifikat');
+};
+
+/* ── hapus semua (Super Admin) ── */
+ACT.skHapusSemua = () => {
+  const K = S.sk; S.skAll = { ev: K.ev || '', jenis: K.jenis || '', tipe: K.tipe || '' };
+  modal('Hapus semua sertifikat', '<div class="note-warn" style="margin-bottom:12px">' + ic('exclamation-triangle') + ' <span>Menghapus <b>semua</b> sertifikat yang cocok dengan pilihan di bawah. Tindakan ini <b>tidak bisa dibatalkan</b>. Sertifikat digital bisa diterbitkan ulang lewat tombol <i>Terbitkan</i>.</span></div>' +
+    '<div class="grid g3"><div class="fld"><label for="skAe">Event</label><select id="skAe" class="in" data-ch="skAllF" data-k="ev">' + selOpts([['*', 'Semua event']].concat(evOpts()), S.skAll.ev, '— pilih event —') + '</select></div>' +
+    '<div class="fld"><label for="skAj">Jenis</label><select id="skAj" class="in" data-ch="skAllF" data-k="jenis">' + selOpts(SK_JENIS, S.skAll.jenis, 'Semua jenis') + '</select></div>' +
+    '<div class="fld"><label for="skAt">Bentuk</label><select id="skAt" class="in" data-ch="skAllF" data-k="tipe">' + selOpts([['digital', 'Digital saja'], ['berkas', 'Berkas unggahan saja']], S.skAll.tipe, 'Semua bentuk') + '</select></div></div>' +
+    '<div id="skAllN" class="sk-hitung"></div>' +
+    '<label class="chk" style="margin:12px 0"><input type="checkbox" id="skReset"><span>Mulai penomoran otomatis dari 00001 lagi. <span class="muted">Pilih hanya bila belum ada sertifikat yang dicetak atau dibagikan; bila tidak, nomor terus berlanjut agar tidak bentrok dengan sertifikat lama.</span></span></label>' +
+    '<div class="fld"><label for="skKonf">Ketik <b>HAPUS</b> untuk melanjutkan</label><input id="skKonf" class="in" autocomplete="off" data-in="skAllK" placeholder="HAPUS"></div>',
+    { foot: '<button class="btn-sk btn-ghost" data-act="mclose">Batal</button><button class="btn-sk btn-danger" id="skAllGo" data-act="skAllGo" disabled>' + ic('trash3') + ' Hapus semua</button>' });
+  skAllHitung();
+};
+INP.skAllF = el => { S.skAll[el.dataset.k] = el.value; skAllHitung(); };
+INP.skAllK = () => skAllHitung();
+function skAllHitung() {
+  const A = S.skAll, n = A.ev ? (S.a.Sertifikat || []).filter(s => skCocok(s, A)).length : 0, konf = (($('#skKonf') || {}).value || '').trim().toUpperCase() === 'HAPUS', box = $('#skAllN'), go = $('#skAllGo');
+  if (box) box.innerHTML = !A.ev ? '<span class="muted">Pilih event terlebih dahulu.</span>' : n ? '<b>' + n + '</b> sertifikat akan dihapus.' : '<span class="muted">Tidak ada sertifikat yang cocok.</span>';
+  if (go) go.disabled = !(n > 0 && konf);
+}
+ACT.skAllGo = el => {
+  const A = S.skAll; if (!A || !A.ev) return; const done = busy(el, 'Menghapus…');
+  persist('cert.deleteAll', { eventId: A.ev, jenis: A.jenis || 'semua', tipe: A.tipe || 'semua', konfirmasi: 'HAPUS', resetNomor: !!($('#skReset') || {}).checked }, {
+    ok: r => { done(); closeModal(); toast(r.message || 'Sertifikat dihapus.', 'ok'); S.sk.sel = {}; reloadAdmin().then(() => mount('a-sert', true)); },
+    rollback: done
+  });
+};
+
+/* ── ubah isi ── */
+ACT.skEdit = el => {
+  const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return;
+  const p = IX.pes[s.PesertaID] || {}, ev = IX.ev[s.EventID] || {}, dig = !s.FileID, pr = s.Jenis === 'prestasi', stf = petugasJenis(s.Jenis);
+  const kats = (S.a.Kategori || []).filter(k => k.EventID === s.EventID).sort((a, b) => (+a.Urut || 999) - (+b.Urut || 999)).map(k => [k.ID, nomorNama(k) + (k.Grup ? ' — ' + k.Grup : '')]);
+  const f = (id, lab, inp, hint) => '<div class="fld"><label for="' + id + '">' + lab + '</label>' + inp + (hint ? '<div class="sk-hint">' + hint + '</div>' : '') + '</div>';
+  const jenisOpt = stf ? Object.keys(PETUGAS).map(j => [j, PETUGAS[j]]) : [['prestasi', 'Prestasi (juara)'], ['partisipasi', 'Partisipasi']];
+  const body = '<div class="sk-info"><b>' + esc(stf ? sertNamaTampil(s) : (p.Nama || s.PesertaID)) + '</b> · ' + esc(ev.Nama || '') + ' · <span class="tab-num">' + esc(s.NoSertifikat) + '</span>' + (Number(s.Revisi) ? ' · <span class="pill pill-revisi">Rev. ' + Number(s.Revisi) + '</span>' : '') + '</div>' +
+    '<div class="grid g2">' +
+    (stf ? f('skNama', 'Nama penerima', '<input id="skNama" class="in" maxlength="120" value="' + esc(s.NamaCetak || '') + '">', 'Tulis lengkap, termasuk gelar bila perlu.') +
+      f('skInst', 'Instansi / asal', '<input id="skInst" class="in" maxlength="160" value="' + esc(s.InstansiCetak || '') + '" placeholder="mis. PB PERKEMI DKI">') +
+      f('skPeran', 'Peran / jabatan', '<input id="skPeran" class="in" maxlength="80" value="' + esc(s.Peran || '') + '" placeholder="mis. Wasit Lapangan">', 'Tampil di baris di bawah predikat (mis. "sebagai WASIT").')
+      : dig ? f('skNama', 'Nama di sertifikat', '<input id="skNama" class="in" maxlength="120" value="' + esc(s.NamaCetak || '') + '" placeholder="' + esc(p.Nama || '') + '">', 'Kosongkan = ikut data atlet. Bila ejaan salah di semua tempat, perbaiki sekalian di data atlet.') +
+        f('skInst', 'Sekolah / instansi di sertifikat', '<input id="skInst" class="in" maxlength="160" value="' + esc(s.InstansiCetak || '') + '" placeholder="' + esc(p.SekolahNama || '') + '">', 'Kosongkan = ikut data atlet.') : '') +
+    f('skJenis', 'Jenis', '<select id="skJenis" class="in" data-ch="skJenis">' + selOpts(jenisOpt, s.Jenis, '') + '</select>') +
+    f('skTerbit', 'Tanggal terbit', '<input id="skTerbit" class="in" type="date" value="' + esc(String(s.Terbit || '').slice(0, 10)) + '">') +
+    '</div>' +
+    (dig && !stf ? '<div id="skPrKat" class="grid g2" style="margin-top:0;' + (pr ? '' : 'display:none') + '">' +
+      f('skPr', 'Peringkat', '<select id="skPr" class="in">' + selOpts([['1', 'Juara 1'], ['2', 'Juara 2'], ['3', 'Juara 3']], s.Peringkat || '', '— pilih —') + '</select>') +
+      f('skKat', 'Nomor lomba', '<select id="skKat" class="in">' + selOpts(kats, s.KategoriID || '', '— pilih nomor —') + '</select>', 'Tombol "Terbitkan" menerbitkan sertifikat baru bila hasil resmi atlet di nomor semula belum punya sertifikat.') + '</div>' : '') +
+    f('skNo', 'Nomor sertifikat', '<input id="skNo" class="in tab-num" maxlength="60" value="' + esc(s.NoSertifikat) + '">', 'Mengubah nomor membuat QR dan salinan cetak lama <b>tidak lagi sah</b>. Pakai huruf, angka, minus (-) atau garis bawah (_), tanpa spasi.') +
+    (dig ? '' : f('skFile', 'Ganti berkas (opsional)', '<input id="skFile" class="in" type="file" accept="application/pdf,image/*">', 'Nama dan sekolah tertera di berkas. Untuk memperbaikinya, unggah berkas yang sudah benar. Berkas lama dibuang dari Drive.')) +
+    (stf ? '' : '<label class="chk" style="margin-top:12px"><input type="checkbox" id="skKabari"><span>Kabari atlet lewat email bahwa sertifikatnya sudah diperbarui <span class="muted">(terkirim bila atlet punya email)</span></span></label>');
+  modal('Ubah sertifikat', body, { lg: true, foot: '<button class="btn-sk btn-ghost" data-act="mclose">Batal</button>' + (dig ? '<button class="btn-sk btn-ghost" data-act="skPrev" data-id="' + esc(s.ID) + '">' + ic('file-earmark-pdf') + ' Pratinjau PDF</button>' : '') + '<button class="btn-sk btn-red" data-act="skSimpan" data-id="' + esc(s.ID) + '">' + ic('check-lg') + ' Simpan perubahan</button>' });
+};
+INP.skJenis = el => { const w = $('#skPrKat'); if (w) w.style.display = el.value === 'prestasi' ? '' : 'none'; };
+const skV = id => { const e = $('#' + id); return e ? String(e.value) : ''; };
+function skBaca(s) {   // nilai isian modal → catatan sertifikat (dipakai simpan & pratinjau)
+  const dig = !s.FileID, stf = petugasJenis(s.Jenis), d = { id: s.ID, jenis: skV('skJenis'), terbit: skV('skTerbit').trim(), noSertifikat: skV('skNo').trim() };
+  if (stf) { d.namaCetak = skV('skNama').trim(); d.instansiCetak = skV('skInst').trim(); d.peran = skV('skPeran').trim(); }
+  else if (dig) { d.namaCetak = skV('skNama').trim(); d.instansiCetak = skV('skInst').trim(); if (d.jenis === 'prestasi') { d.peringkat = skV('skPr'); d.kategoriId = skV('skKat'); } }
+  return d;
+}
+ACT.skSimpan = async el => {
+  const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return; const d = skBaca(s), dig = !s.FileID;
+  if (!d.noSertifikat) { toast('Nomor sertifikat wajib diisi.', 'bad'); return; }
+  if (!d.terbit) { toast('Tanggal terbit wajib diisi.', 'bad'); return; }
+  if (petugasJenis(s.Jenis) && !d.namaCetak) { toast('Nama penerima wajib diisi.', 'bad'); return; }
+  if (dig && d.jenis === 'prestasi' && (!d.peringkat || !d.kategoriId)) { toast('Sertifikat prestasi wajib punya peringkat dan nomor lomba.', 'bad'); return; }
+  if (skV('skKabari') !== '' && $('#skKabari').checked) d.kabari = true;
+  const done = busy(el, 'Menyimpan…'), fl = $('#skFile') && $('#skFile').files[0];
+  try { if (fl) d.file = await fileToB64(fl, 1800, .85); } catch (e) { done(); toast(e.message, 'bad'); return; }
+  persist('cert.update', d, {
+    ok: r => {
+      done(); closeModal();
+      if (r.data && r.data.tidakBerubah) { toast('Tidak ada yang berubah.', 'info'); return; }
+      const i = S.a.Sertifikat.findIndex(x => x.ID === s.ID); if (i >= 0) S.a.Sertifikat[i] = Object.assign({}, S.a.Sertifikat[i], r.data.rec);
+      afterLocal(); skList(); toast(r.message || 'Sertifikat diperbarui.', 'ok');
+    },
+    rollback: done
+  });
+};
+ACT.skPrev = async el => {
+  const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return; const d = skBaca(s), done = busy(el, '…');
+  try {
+    const t = Object.assign({}, s, { Jenis: d.jenis, Terbit: d.terbit || s.Terbit, NoSertifikat: d.noSertifikat || s.NoSertifikat, NamaCetak: d.namaCetak, InstansiCetak: d.instansiCetak, Peran: d.peran !== undefined ? d.peran : s.Peran, Peringkat: d.jenis === 'prestasi' ? d.peringkat : '', KategoriID: d.jenis === 'prestasi' ? d.kategoriId : '' });
+    saveBlob(await sertPdf(sertData(t)), 'Pratinjau_' + t.NoSertifikat + '.pdf');
+  } catch (x) { toast(x.message, 'bad'); } finally { done(); }
+};
+
+/* ── v5.3.8: unduh PDF gabungan (satu berkas berisi banyak sertifikat digital, siap cetak) ── */
+const SK_PDF_BAGIAN = 25;   // halaman per berkas; lebih banyak dari ini dipecah agar memori browser aman
+ACT.skPdfPilih = async el => {
+  const pilih = (S.a.Sertifikat || []).filter(s => S.sk.sel[s.ID] && !s.FileID).sort((a, b) => String(a.NoSertifikat).localeCompare(String(b.NoSertifikat)));
+  if (!pilih.length) { toast('Centang sertifikat digital terlebih dahulu. Sertifikat berkas unggahan tidak ikut digabung.', 'bad'); return; }
+  const done = busy(el, 'Menyusun PDF…'), bagian = Math.ceil(pilih.length / SK_PDF_BAGIAN), sama = pilih.every(s => s.Jenis === pilih[0].Jenis);
+  const nama = 'Sertifikat_' + (sama ? (petugasJenis(pilih[0].Jenis) ? PETUGAS[pilih[0].Jenis] : pilih[0].Jenis === 'prestasi' ? 'Prestasi' : 'Partisipasi').replace(/\s+/g, '-') : 'terpilih');
+  const prog = t => { el.innerHTML = '<span class="skel" style="display:inline-block;width:16px;height:16px;border-radius:50%"></span> ' + esc(t); };
+  try {
+    for (let b = 0; b < bagian; b++) {
+      const grup = pilih.slice(b * SK_PDF_BAGIAN, (b + 1) * SK_PDF_BAGIAN), hal = [];
+      for (let i = 0; i < grup.length; i++) { prog('Menyusun ' + (b * SK_PDF_BAGIAN + i + 1) + ' / ' + pilih.length + '…'); hal.push(await sertPdf(sertData(grup[i]), true)); }
+      saveBlob(makePdf(hal), nama + (bagian > 1 ? '_bagian-' + (b + 1) + '-dari-' + bagian : '') + '.pdf');
+      if (b < bagian - 1) await new Promise(r => setTimeout(r, 800));
+    }
+    toast(pilih.length + ' sertifikat digabung menjadi ' + bagian + ' berkas PDF.' + (bagian > 1 ? ' Bila browser meminta, izinkan unduhan berganda.' : ''), 'ok');
+  } catch (x) { toast(x.message || 'Gagal menyusun PDF.', 'bad'); } finally { done(); }
+};
+/* ══ v5.3.8 — SERTIFIKAT PETUGAS (panitia, wasit, juri, tim medis) ══
+ * Panel di menu E-Sertifikat. Penerima berasal dari ID Card aktif (kategori PANITIA/WASIT/JURI/MEDIS) atau dari daftar nama yang
+ * ditempel admin (boleh langsung dari Excel). Server menerbitkan nomor SRT-KODE-nnnnn + QR, melewati yang sudah punya sertifikat.
+ * Ubah, hapus, unduh PDF (satu per satu / gabungan) memakai daftar "Sertifikat terbit" yang sama dengan sertifikat atlet.
+ */
+S.ptg = { ev: '', jenis: 'wasit' };
+const PTG_KARTU = { PANITIA: 'panitia', WASIT: 'wasit', JURI: 'juri', MEDIS: 'medis' };
+const PTG_MAKS = 500;
+const ptgNorm = v => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const ptgKunci = (j, nama, peran) => j + '|' + ptgNorm(nama) + '|' + ptgNorm(peran);
+const ptgEv = () => S.ptg.ev || (S.cert || {}).ev || (activeEvent() || {}).ID || '';
+
+function ptgPanel() {
+  return '<div class="card-sk ptg-card" id="ptgBox" style="margin-bottom:16px;border-top:4px solid var(--navy)"><h3>' + ic('person-badge') + ' Sertifikat panitia, wasit, juri &amp; tim medis</h3>' +
+    '<p class="muted" style="font-size:13px">Untuk petugas non-atlet. Ambil nama dari <b>ID Card</b> (kategori Panitia, Wasit, Juri, Medis) atau <b>tempel daftar nama</b> langsung dari Excel. Nomor dan QR dibuat otomatis; keaslian dicek lewat QR seperti sertifikat atlet.</p>' +
+    '<div class="ptg-row"><select class="in" id="ptgEv" aria-label="Event sertifikat petugas" data-ch="ptgEv">' + selOpts(evOpts(), ptgEv(), 'Pilih event') + '</select>' +
+    '<button class="btn-sk btn-red" data-act="ptgKartu">' + ic('person-vcard') + ' Terbitkan dari ID Card</button>' +
+    '<button class="btn-sk btn-ghost" data-act="ptgTempel">' + ic('clipboard-plus') + ' Tempel daftar nama…</button></div>' +
+    '<div id="ptgInfo" class="ptg-info" aria-live="polite"></div></div>';
+}
+function ptgInfo() {
+  const box = $('#ptgInfo'); if (!box) return; const ev = ptgEv();
+  if (!ev) { box.innerHTML = '<span class="muted">Pilih event untuk melihat ringkasannya.</span>'; return; }
+  const sudah = (S.a.Sertifikat || []).filter(s => s.EventID === ev && petugasJenis(s.Jenis)), ada = {}, adaKartu = {};
+  sudah.forEach(s => { ada[ptgKunci(s.Jenis, s.NamaCetak, s.Peran)] = 1; if (s.KartuID) adaKartu[s.KartuID + '|' + s.Jenis] = 1; });
+  const hit = {}; Object.keys(PETUGAS).forEach(j => hit[j] = 0); let belum = 0;
+  (S.a.IDCard || []).forEach(c => {
+    const j = PTG_KARTU[String(c.Kategori).toUpperCase()]; if (c.EventID !== ev || c.Status !== 'aktif' || !j) return;
+    hit[j]++; if (!ada[ptgKunci(j, c.Nama, c.Jabatan)] && !adaKartu[c.ID + '|' + j]) belum++;
+  });
+  const total = Object.keys(hit).reduce((t, j) => t + hit[j], 0), pakaiTpl = Object.keys(PETUGAS).map(j => !!sertTplLokal(ev, j));
+  box.innerHTML = '<div><b>ID Card aktif:</b> ' + Object.keys(PETUGAS).map(j => PETUGAS[j] + ' <b>' + hit[j] + '</b>').join(' · ') + (total ? ' — <b>' + belum + '</b> belum bersertifikat' : ' <span class="muted">(belum ada kartu petugas di event ini)</span>') + '</div>' +
+    '<div><b>Sertifikat petugas terbit:</b> ' + sudah.length + (sudah.length ? ' (' + Object.keys(PETUGAS).filter(j => sudah.some(s => s.Jenis === j)).map(j => PETUGAS[j] + ' ' + sudah.filter(s => s.Jenis === j).length).join(' · ') + ')' : '') + '</div>' +
+    '<div class="muted">' + (pakaiTpl.every(Boolean) ? 'Desain: template unggahan.' : pakaiTpl.some(Boolean) ? 'Desain: sebagian jenis memakai template unggahan, sisanya desain standar sistem.' : 'Desain: standar sistem. Untuk desain sendiri, unggah template di menu Template Sertifikat (pilih "Semua petugas").') + '</div>';
+}
+INP.ptgEv = el => { S.ptg.ev = el.value; ptgInfo(); };
+
+/* sisipkan panel tepat di bawah kartu "E-sertifikat digital ber-QR" */
+const _sertRender3 = ROUTES['a-sert'].render;
+ROUTES['a-sert'].render = function (el) {
+  _sertRender3(el);
+  const h = el.querySelector('.adm-h'), kartu = h && h.nextElementSibling;
+  (kartu || h).insertAdjacentHTML('afterend', ptgPanel()); ptgInfo();
+};
+
+/* ── terbitkan dari ID Card ── */
+ACT.ptgKartu = el => {
+  const ev = ptgEv(); if (!ev) { toast('Pilih event terlebih dahulu.', 'bad'); return; }
+  const done = busy(el, 'Menerbitkan…');
+  persist('cert.issueStaff', { eventId: ev, sumber: 'kartu' }, { ok: r => { done(); toast(r.message, r.data && r.data.baru ? 'ok' : 'info'); reloadAdmin().then(() => mount('a-sert', true)); }, rollback: done });
+};
+
+/* ── tempel daftar nama ── */
+function ptgParse(txt, peranDef, instDef) {
+  const rows = [], lihat = {}; let kembar = 0;
+  String(txt || '').split(/\r?\n/).forEach(ln => {
+    ln = ln.replace(/^\s*\d+\s*[.)]\s+/, '').trim(); if (!ln) return;
+    let c = ln.split(/\t|\||;/).map(x => x.trim());
+    if (c.length > 1 && (/^\d+$/.test(c[0]) || (/^(no\.?|nomor|#)$/i.test(c[0]) && /^nama/i.test(c[1])))) c = c.slice(1);   // kolom nomor urut dari Excel (angka, atau judul "No")
+    if (/^nama( lengkap)?$/i.test(c[0])) return;                             // baris judul kolom
+    const nama = c[0].replace(/\s+/g, ' '); if (!nama) return;
+    const peran = (c[1] || peranDef || '').replace(/\s+/g, ' '), instansi = (c[2] || instDef || '').replace(/\s+/g, ' '), k = ptgNorm(nama) + '|' + ptgNorm(peran);
+    if (lihat[k]) { kembar++; return; } lihat[k] = 1;
+    rows.push({ nama, peran, instansi });
+  });
+  return { rows, kembar };
+}
+ACT.ptgTempel = () => {
+  if (!ptgEv()) { toast('Pilih event terlebih dahulu.', 'bad'); return; }
+  const f = (id, lab, inp, hint) => '<div class="fld"><label for="' + id + '">' + lab + '</label>' + inp + (hint ? '<div class="sk-hint">' + hint + '</div>' : '') + '</div>';
+  modal('Tempel daftar nama petugas', '<div class="grid g3">' +
+    f('ptgJ', 'Jenis sertifikat', '<select id="ptgJ" class="in" data-ch="ptgT">' + selOpts(Object.keys(PETUGAS).map(j => [j, PETUGAS[j]]), S.ptg.jenis, '') + '</select>') +
+    f('ptgPD', 'Peran bawaan (opsional)', '<input id="ptgPD" class="in" maxlength="80" data-in="ptgT" placeholder="mis. Wasit Lapangan">', 'Dipakai bila baris tidak punya kolom peran.') +
+    f('ptgID', 'Instansi bawaan (opsional)', '<input id="ptgID" class="in" maxlength="160" data-in="ptgT" placeholder="mis. PB PERKEMI DKI">', 'Dipakai bila baris tidak punya kolom instansi.') + '</div>' +
+    f('ptgTxt', 'Daftar nama — satu orang per baris', '<textarea id="ptgTxt" class="in" rows="9" data-in="ptgT" placeholder="Bambang Susilo | Wasit Lapangan | PB PERKEMI DKI&#10;Dewi Anggraini&#10;dr. Hendra, Sp.OT | Dokter Pertandingan"></textarea>', 'Bisa langsung tempel dari Excel (kolom: Nama, Peran, Instansi). Pemisah antar kolom: tab, <b>|</b> atau <b>;</b>. Peran dan instansi boleh kosong. Nomor urut di depan nama (1. 2. …) diabaikan.') +
+    '<div id="ptgPrev" class="ptg-prev"></div>',
+    { lg: true, foot: '<button class="btn-sk btn-ghost" data-act="mclose">Batal</button><button class="btn-sk btn-red" id="ptgGo" data-act="ptgGo" disabled>' + ic('award') + ' Terbitkan</button>' });
+  ptgPrev();
+};
+const ptgV = id => { const e = $('#' + id); return e ? String(e.value) : ''; };
+function ptgPrev() {
+  const box = $('#ptgPrev'), go = $('#ptgGo'); if (!box) return;
+  const j = ptgV('ptgJ'), P = ptgParse(ptgV('ptgTxt'), ptgV('ptgPD').trim(), ptgV('ptgID').trim()), n = P.rows.length, lebih = n > PTG_MAKS;
+  const ada = {}; (S.a.Sertifikat || []).forEach(s => { if (s.EventID === ptgEv() && petugasJenis(s.Jenis)) ada[ptgKunci(s.Jenis, s.NamaCetak, s.Peran)] = 1; });
+  const sudah = P.rows.filter(r => ada[ptgKunci(j, r.nama, r.peran)]).length;
+  box.innerHTML = !n ? '<span class="muted">Belum ada nama yang terbaca.</span>' :
+    '<div><b>' + n + '</b> nama terbaca' + (P.kembar ? ' · ' + P.kembar + ' kembar di daftar diabaikan' : '') + (sudah ? ' · <span class="err-t">' + sudah + ' sudah punya sertifikat ' + esc(PETUGAS[j].toLowerCase()) + ' (akan dilewati)</span>' : '') + (lebih ? ' · <span class="err-t">maksimal ' + PTG_MAKS + ' sekali terbit</span>' : '') + '</div>' +
+    '<div class="tbl-scroll"><table class="t"><thead><tr><th>#</th><th>Nama</th><th>Peran</th><th>Instansi</th></tr></thead><tbody>' + P.rows.slice(0, 8).map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.peran || '—') + '</td><td>' + esc(r.instansi || '—') + '</td></tr>').join('') + (n > 8 ? '<tr><td colspan="4" class="muted">… dan ' + (n - 8) + ' lainnya</td></tr>' : '') + '</tbody></table></div>';
+  if (go) { go.disabled = !n || lebih || sudah === n; go.innerHTML = ic('award') + ' Terbitkan' + (n - sudah > 0 && !lebih ? ' ' + (n - sudah) + ' sertifikat' : ''); }
+}
+INP.ptgT = () => ptgPrev();
+ACT.ptgGo = el => {
+  const ev = ptgEv(), j = ptgV('ptgJ'), P = ptgParse(ptgV('ptgTxt'), ptgV('ptgPD').trim(), ptgV('ptgID').trim());
+  if (!ev || !P.rows.length) return; const done = busy(el, 'Menerbitkan…');
+  persist('cert.issueStaff', { eventId: ev, sumber: 'manual', jenis: j, orang: P.rows }, {
+    ok: r => { done(); closeModal(); S.ptg.jenis = j; toast(r.message, r.data && r.data.baru ? 'ok' : 'info'); reloadAdmin().then(() => mount('a-sert', true)); },
+    rollback: done
+  });
 };
 
 init();

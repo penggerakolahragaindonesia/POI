@@ -1,5 +1,5 @@
 -- =====================================================================
--- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.3.1 (Pola Hybrid)
+-- SETUP_SUPABASE.sql — Penggerak Olahraga Indonesia v5.3.8 (Pola Hybrid)
 -- ---------------------------------------------------------------------
 -- Cara pakai: Supabase → SQL Editor → New query → tempel SELURUH isi → Run.
 -- Aman dijalankan berulang kali (idempoten): tidak menghapus tabel/data.
@@ -225,6 +225,12 @@ alter table public."Sertifikat" add column if not exists "Terbit" text;
 alter table public."Sertifikat" add column if not exists "KategoriID" text;
 alter table public."Sertifikat" add column if not exists "Peringkat" text;
 alter table public."Sertifikat" add column if not exists "Kode" text;
+alter table public."Sertifikat" add column if not exists "NamaCetak" text;
+alter table public."Sertifikat" add column if not exists "InstansiCetak" text;
+alter table public."Sertifikat" add column if not exists "Revisi" text;
+alter table public."Sertifikat" add column if not exists "Diubah" text;
+alter table public."Sertifikat" add column if not exists "Peran" text;
+alter table public."Sertifikat" add column if not exists "KartuID" text;
 create unique index if not exists "Sertifikat_kunci" on public."Sertifikat" ("ID");
 create index if not exists "Sertifikat_PesertaID" on public."Sertifikat" ("PesertaID");
 create index if not exists "Sertifikat_EventID" on public."Sertifikat" ("EventID");
@@ -978,7 +984,7 @@ begin
     hasil := hasil || jsonb_build_object(t, n);
   end loop;
   select jsonb_build_object('ver', "Ver", 'diperbarui', "Diperbarui") into snap from public."BootCache" where "Kunci" = 'pub';
-  return jsonb_build_object('versi', '5.3.1', 'tabel', hasil, 'snapshot', snap);
+  return jsonb_build_object('versi', '5.3.8', 'tabel', hasil, 'snapshot', snap);
 end $$;
 
 -- v5.2: ukuran database & penyimpanan (panel Sistem → Penyimpanan)

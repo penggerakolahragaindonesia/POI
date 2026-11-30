@@ -32,7 +32,7 @@ const SKEMA = {
   Pertandingan: ['ID','EventID','KategoriID','No','Hari','Tanggal','Jam','Tatami','Babak','AkaID','ShiroID','AkaLabel','ShiroLabel','Status','SkorAka','SkorShiro','PemenangID','Catatan','Grup','Ronde','Slot','Detail'],
   Hasil: ['ID','EventID','KategoriID','PesertaID','TimID','Peringkat','Nilai','Catatan'],
   Medali: ['Kunci','EventID','Tipe','RefID','Nama','Emas','Perak','Perunggu','Poin','Diperbarui'],
-  Sertifikat: ['ID','PesertaID','EventID','Jenis','NoSertifikat','FileID','NamaFile','Terbit','KategoriID','Peringkat','Kode'],
+  Sertifikat: ['ID','PesertaID','EventID','Jenis','NoSertifikat','FileID','NamaFile','Terbit','KategoriID','Peringkat','Kode','NamaCetak','InstansiCetak','Revisi','Diubah','Peran','KartuID'],
   Dokumentasi: ['ID','EventID','Judul','Deskripsi','Tanggal','Tipe','FileID','Url'],
   Berita: ['ID','Judul','Kategori','Ringkasan','Isi','Tanggal','Penulis','Status','Gambar','Sematkan'],
   Admin: ['Email','Nama','Peran','Status'],
@@ -567,6 +567,10 @@ const API = {
   'skor.clear':    { roles: ['super', 'pengisi'], fn: apiSkorClear_, write: true, audit: true },
   'match.bulk':    { roles: ['super', 'pengisi'], fn: apiMatchBulk_, write: true, audit: true },
   'cert.issue':    { roles: ['super', 'pengisi'], fn: apiCertIssue_, write: true, audit: true },
+  'cert.update':   { roles: ['super', 'pengisi'], fn: apiCertUpdate_, write: true, audit: true },
+  'cert.issueStaff': { roles: ['super', 'pengisi'], fn: apiCertIssueStaff_, write: true, audit: true },
+  'cert.deleteMany': { roles: ['super', 'pengisi'], fn: apiCertDeleteMany_, write: true, audit: true },
+  'cert.deleteAll':  { roles: ['super'], fn: apiCertDeleteAll_, write: true, audit: true },
   'doc.upload':    { roles: ['super'], fn: apiDocUpload_ },
   // ── verifikasi berkas & keuangan ──
   'berkas.status': { roles: ['super', 'pengecek'], fn: apiBerkasStatus_, write: true, audit: true },
@@ -861,7 +865,7 @@ function apiCertSave_(ctx, d) {
   if (!fileId) return fail_('Berkas sertifikat wajib.');
   const no = clean_(d.noSertifikat, 60) || ('CERT-' + (ev.Kode || 'EVT') + '-' + acak_(5, '0123456789'));
   const dup = readSheet_('Sertifikat').filter(function (s) { return s.PesertaID === p.ID && s.EventID === ev.ID && s.Jenis === jenis; })[0];
-  const rec = { ID: dup ? dup.ID : uid_('SRT'), PesertaID: p.ID, EventID: ev.ID, Jenis: jenis, NoSertifikat: no, FileID: fileId, NamaFile: clean_(d.file && d.file.name || d.namaFile, 80), Terbit: todayStr_() };
+  const rec = Object.assign({}, dup || {}, { ID: dup ? dup.ID : uid_('SRT'), PesertaID: p.ID, EventID: ev.ID, Jenis: jenis, NoSertifikat: no, FileID: fileId, NamaFile: clean_(d.file && d.file.name || d.namaFile, 80), Terbit: todayStr_() });
   upsertRows_('Sertifikat', [rec]);
   if (p.Email) enqueueMail_(p.Email, 'Sertifikat Anda sudah dapat diunduh', emailHtml_('Sertifikat tersedia', '<p>Halo <b>' + esc_(p.Nama) + '</b>, sertifikat <b>' + esc_(jenis) + '</b> untuk <b>' + esc_(ev.Nama) + '</b> sudah dapat diunduh melalui menu <b>Sertifikat Saya</b> di website kejuaraan.</p>'));
   try { kirimAntrean_(3); } catch (e) {}
@@ -871,9 +875,10 @@ function apiCertSave_(ctx, d) {
 function apiCertDelete_(ctx, d) {
   const s = readSheet_('Sertifikat').filter(function (x) { return x.ID === d.id; })[0];
   if (!s) return fail_('Data tidak ditemukan.');
+  sertSeqCatat_([s]);
   deleteRow_('Sertifikat', s.ID);
-  try { DriveApp.getFileById(s.FileID).setTrashed(true); } catch (e) {}
-  catat_(ctx, 'Sertifikat:' + s.ID, 'hapus');
+  if (s.FileID) try { DriveApp.getFileById(s.FileID).setTrashed(true); } catch (e) {}
+  catat_(ctx, 'Sertifikat:' + s.ID, 'hapus ' + s.NoSertifikat);
   return ok_(null, 'Sertifikat dihapus.');
 }
 
@@ -1006,7 +1011,7 @@ function findCertificates(q) {
     if (!p) { Utilities.sleep(500); return fail_('Data tidak cocok. Periksa nama, No. KTA/ID peserta, dan tanggal lahir.'); }
     const ev = byId_(readSheet_('Event'));
     const list = readSheet_('Sertifikat').filter(function (s) { return s.PesertaID === p.ID && (!q.eventId || s.EventID === q.eventId); }).map(function (s) {
-      return { id: s.ID, jenis: s.Jenis, no: s.NoSertifikat, event: (ev[s.EventID] || {}).Nama || '', terbit: s.Terbit, nama: p.Nama, gen: !s.FileID };
+      return { id: s.ID, jenis: s.Jenis, no: s.NoSertifikat, event: (ev[s.EventID] || {}).Nama || '', terbit: s.Terbit, nama: s.NamaCetak || p.Nama, gen: !s.FileID };
     });
     return ok_({ nama: p.Nama, list: list });
   } catch (e) { return fail_(pesanAman_(e)); }

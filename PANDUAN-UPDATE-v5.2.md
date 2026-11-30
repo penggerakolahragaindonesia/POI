@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.3.6 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.3.8 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -20,6 +20,8 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 9 | **Dashboard penyimpanan** — database Supabase, Google Drive, sel spreadsheet | **Penyimpanan** — Super Admin |
 | 10 | **Layar Tayang** (v5.3.5) — skor & hasil di TV/proyektor tanpa tampilan admin | **Skor Lapangan (FOP)** → **Tayangkan ke layar** — Super Admin & Operator Skor |
 | 11 | **Impor Hasil Resmi** (v5.3.6) — masukkan hasil & medali resmi dari panitia (mis. SIMPERKEMI) sekaligus: podium, peringkat, nilai, klasemen medali | **Impor Hasil Resmi** — Super Admin & Operator Skor |
+| 12 | **Kelola Sertifikat** (v5.3.7) — **ubah isi** sertifikat (ejaan nama/sekolah, peringkat, nomor lomba, tanggal, nomor, atau ganti berkas), **hapus satu per satu**, **hapus beberapa yang dicentang**, dan **hapus semua** | **E-Sertifikat** (daftar "Sertifikat terbit") — Super Admin & Operator Skor; *Hapus semua* khusus Super Admin |
+| 13 | **Sertifikat Petugas** (v5.3.8) — sertifikat untuk **panitia, wasit, juri, dan tim medis**: terbit sekaligus dari **ID Card** atau dari **daftar nama yang ditempel** (langsung dari Excel), ber-QR, bisa diubah/dihapus dan diunduh sebagai **satu PDF gabungan siap cetak** | **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** — Super Admin & Operator Skor; desain sendiri lewat **Template Sertifikat** (Super Admin) |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -800,3 +802,137 @@ Tombol **Unduh contoh format** memberi berkas contoh. Maksimal 2.000 baris per i
 | Satu nama muncul **Nama kembar** | Dua atlet bernama sama di sekolah sama → pilih yang benar di daftar, atau **Lewati** |
 | Medali berlebih/kurang dibanding PDF | Periksa baris dengan keterangan **PERINGKAT 3** (bukan medali) dan entri yang **dilewati** di rekap hasil |
 | Podium lama hilang | Disengaja: podium nomor yang diimpor diganti. Impor ulang berkas yang benar untuk mengembalikannya |
+
+---
+
+## R. v5.3.7 — Kelola Sertifikat: ubah isi, hapus satu, hapus terpilih, hapus semua
+
+### 1. Untuk apa
+Sertifikat yang sudah terbit kadang perlu **direvisi**: nama atlet salah ketik, nama sekolah kurang tepat, juaranya tertukar, atau tanggal terbit keliru. Sebelumnya sertifikat hanya bisa dihapus satu per satu. Kini daftar **Sertifikat terbit** di menu **E-Sertifikat** punya:
+
+| Aksi | Cara | Siapa |
+|------|------|-------|
+| **Cari & saring** | Pilih **Event**, **Jenis** (prestasi/partisipasi), **Bentuk** (digital/berkas), atau ketik nama / nomor sertifikat | Super Admin, Operator Skor |
+| **Ubah isi** | Ikon pensil di baris sertifikat → ubah → **Simpan perubahan** | Super Admin, Operator Skor |
+| **Hapus satu** | Ikon tempat sampah di baris → konfirmasi | Super Admin, Operator Skor |
+| **Hapus terpilih** | Centang beberapa baris (atau **Pilih semua hasil**) → **Hapus terpilih** (maks. 500 sekali hapus) | Super Admin, Operator Skor |
+| **Hapus semua…** | Pilih event/jenis/bentuk → ketik **HAPUS** → **Hapus semua** | **Hanya Super Admin** |
+
+### 2. Yang bisa diubah
+**Sertifikat digital (ber-QR):**
+- **Nama di sertifikat** dan **Sekolah/instansi di sertifikat** — hanya mengubah tulisan di sertifikat itu. **Data atlet tidak ikut berubah.** Dikosongkan = kembali mengikuti data atlet. Bila ejaan salah di banyak tempat, perbaiki di **Data Master** saja: semua sertifikat digitalnya otomatis ikut benar.
+- **Jenis** (prestasi/partisipasi), **Peringkat** (Juara 1–3), **Nomor lomba**, **Tanggal terbit**, **Nomor sertifikat**.
+- **Pratinjau PDF** menampilkan hasil sebelum disimpan.
+
+**Sertifikat berkas (unggahan):** jenis, tanggal, nomor, dan **Ganti berkas** (berkas lama otomatis dibuang dari Google Drive). Nama di berkas tidak bisa diedit karena sudah berupa gambar; unggah berkas yang sudah benar.
+
+Centang **Kabari atlet lewat email** bila atlet perlu diberi tahu (terkirim hanya jika atlet punya email).
+
+### 3. Aturan yang dijaga sistem
+- **Nomor sertifikat harus unik** (huruf besar/kecil dianggap sama), 3–60 karakter: huruf, angka, minus (-), garis bawah (_), tanpa spasi dan titik.
+- **Mengubah nomor** membuat kode QR dihitung ulang. QR dan salinan cetak dengan **nomor lama tidak lagi sah** saat dipindai — cocok untuk revisi, tetapi jangan dilakukan bila sertifikat lama sudah dibagikan dan masih dipakai.
+- Sertifikat yang pernah direvisi menampilkan lencana **Rev. N**, dan halaman verifikasi QR publik menambahkan baris **Revisi ke-N · diperbarui tanggal …**. Nama yang tampil di verifikasi adalah nama hasil revisi.
+- Prestasi wajib punya **peringkat 1–3** dan **nomor lomba**. Atlet tidak boleh punya dua sertifikat yang sama (jenis + nomor lomba yang sama).
+- **Nomor otomatis tidak dipakai ulang.** Sertifikat yang dihapus tidak membuat nomor lamanya diberikan ke orang lain; penerbitan berikutnya melanjutkan nomor tertinggi. Pada **Hapus semua** ada pilihan **Mulai penomoran dari 00001 lagi** — pakai hanya bila belum ada sertifikat yang dicetak atau dibagikan.
+- Semua perubahan dan penghapusan tercatat di **log aktivitas** (siapa, kapan, apa yang berubah).
+- Setelah menghapus sertifikat digital, tombol **Terbitkan** dapat membuat sertifikat baru (dengan nomor baru) selama data hasil/pendaftarannya masih ada. Mengubah **jenis**, **peringkat**, atau **nomor lomba** pada sertifikat membuat **Terbitkan** menganggap kombinasi semula belum punya sertifikat dan menerbitkan yang baru; jika tidak diinginkan, ubah juga datanya di **Hasil**.
+
+### 4. Hal yang perlu diketahui
+- **Hapus semua tidak bisa dibatalkan.** Cadangkan dulu bila ragu (**Pengaturan → Pemeliharaan → Cadangkan database**).
+- Sertifikat berkas yang dihapus ikut membuang berkasnya dari Google Drive (maksimal beberapa detik per hapusan; bila banyak sekali, berkas yang belum sempat dibuang diberitahukan pada pesan hasil dan bisa dihapus manual dari folder sertifikat — tidak mengganggu sistem).
+- Pembaruan ini **menambah 4 kolom** di sheet **Sertifikat** (`NamaCetak`, `InstansiCetak`, `Revisi`, `Diubah`). Isi lama tidak berubah.
+
+### 5. Cara update dari 5.3.6
+1. **Supabase** (hanya bila memakai Supabase): jalankan ulang **`SETUP_SUPABASE.sql`** (folder `update-supabase`) di **SQL Editor → Run**. Aman diulang; ini menambah 4 kolom di tabel `Sertifikat`.
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Cabor.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`).
+3. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** (menambah 4 kolom di sheet `Sertifikat`; data dan rahasia **tidak** ditimpa). Tunggu log `✅ Setup selesai.`
+4. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.3.7"`.
+5. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+6. Uji: buka **E-Sertifikat** → gulir ke **Sertifikat terbit** → klik ikon pensil pada satu sertifikat → ubah **Nama di sertifikat** → **Simpan perubahan**. Baris itu harus menampilkan lencana **ejaan diubah** dan **Rev. 1**.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Daftar sertifikat tidak punya ikon pensil, kotak centang, atau penyaring | Frontend belum diperbarui → langkah 5, lalu Ctrl+Shift+R |
+| "Aksi tidak dikenal" saat Simpan / Hapus terpilih / Hapus semua | Backend belum diperbarui → ganti 4 berkas lalu **Versi baru** (langkah 2–4) |
+| Perubahan nama tersimpan tetapi hilang / kolom `Revisi` tidak ada di sheet | `setupAppEnvironment` belum dijalankan → langkah 3 |
+| Mode Supabase: galat *column "NamaCetak" does not exist* | `SETUP_SUPABASE.sql` belum dijalankan ulang → langkah 1 |
+| Tombol **Hapus semua…** tidak tampil | Hanya Super Admin yang boleh. Operator Skor tetap bisa Ubah, Hapus satu, dan Hapus terpilih |
+| "Nomor … sudah dipakai sertifikat lain" | Pilih nomor lain; nomor harus unik |
+| "Atlet ini sudah punya sertifikat …" | Ubahan membuat dua sertifikat yang sama untuk satu atlet; hapus yang lain dulu atau pilih jenis/nomor lomba berbeda |
+| QR sertifikat cetak lama menyatakan "tidak terdaftar" | Nomor sertifikatnya diubah → cetak ulang dari versi terbaru |
+| Hapus berkas: pesan "n berkas di Google Drive belum terbuang" | Tidak memengaruhi sistem; hapus manual dari folder sertifikat di Drive bila perlu |
+
+---
+
+## S. v5.3.8 — Sertifikat Petugas: panitia, wasit, juri, dan tim medis
+
+### 1. Untuk apa
+Sampai v5.3.7 sertifikat hanya untuk **atlet**. Kini orang yang bekerja di balik pertandingan juga bisa mendapat sertifikat resmi ber-nomor dan ber-QR, dengan tulisan **"sebagai PANITIA / WASIT / JURI / TIM MEDIS"** dan peran/jabatan masing-masing (mis. *Wasit Lapangan*, *Dokter Pertandingan*, *Ketua Pelaksana*).
+
+### 2. Cara menerbitkan
+Buka **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** (di bawah kartu *E-sertifikat digital ber-QR*) → pilih **event**. Ada dua cara:
+
+| Cara | Langkah | Cocok untuk |
+|------|---------|-------------|
+| **Dari ID Card** | Klik **Terbitkan dari ID Card**. Sistem mengambil semua ID Card **aktif** berkategori **Panitia, Wasit, Juri, Medis** pada event itu. Jabatan di kartu menjadi peran di sertifikat. Kartu berkategori Media, Keamanan, Tamu, dan kartu yang dibatalkan **tidak** ikut. | Petugas yang sudah dibuatkan ID Card |
+| **Tempel daftar nama** | Klik **Tempel daftar nama…** → pilih **Jenis** → tempel daftar (satu orang per baris) → cek pratinjau → **Terbitkan**. | Petugas yang belum punya ID Card, atau daftar dari Excel |
+
+**Format daftar tempel.** Bisa langsung disalin dari Excel (kolom *Nama · Peran · Instansi*). Pemisah antar kolom: tab, `|` atau `;`. Peran dan instansi boleh kosong; isi **Peran bawaan** / **Instansi bawaan** di atas daftar bila semua orang sama. Nomor urut di depan nama (`1.` `2.`) dan baris judul (*Nama, Peran, Instansi* / *No, Nama, …*) diabaikan otomatis.
+
+Contoh:
+```
+Bambang Susilo | Wasit Lapangan | PB PERKEMI DKI
+Dewi Anggraini
+dr. Hendra, Sp.OT | Dokter Pertandingan
+```
+
+### 3. Aturan yang dijaga sistem
+- **Tidak ada dobel.** Menekan tombol dua kali, atau menempel daftar yang sama lagi, tidak menerbitkan ulang: orang + jenis + peran yang sudah punya sertifikat dilewati, dan hasilnya dilaporkan ("n baru, n dilewati"). Pratinjau pada jendela tempel menandai nama yang akan dilewati.
+- **Maksimal 500 nama** sekali terbit.
+- Nomor otomatis **`SRT-KODEEVENT-00001`** (urutan yang sama dengan sertifikat atlet; nomor yang pernah dipakai **tidak dipakai ulang**). Setiap sertifikat punya **QR** yang membuka halaman keaslian publik: nama, instansi, event, jenis (*Sertifikat Wasit*, dst.), peran, dan tanggal terbit.
+- Sertifikat petugas selalu **digital** (dibuat di browser, tidak memakai kuota Google Drive) dan **tidak mengirim email** — bagikan lewat PDF atau cetak.
+- Semua penerbitan, perubahan, dan penghapusan tercatat di **log aktivitas**.
+
+### 4. Mengubah, menghapus, dan mengunduh
+Semuanya lewat daftar **Sertifikat terbit** yang sama dengan sertifikat atlet:
+- **Saring** pada kotak *Jenis*: *Semua petugas*, *Panitia*, *Wasit*, *Juri*, *Tim Medis* (atau *Semua atlet*). Kotak cari juga mencari **peran**.
+- **Ubah** (ikon pensil): nama penerima, instansi, **peran/jabatan**, jenis (antar-peran petugas), tanggal, nomor. Menjadikan seseorang kembar dengan sertifikat lain (nama + peran + jenis sama) ditolak. Mengubah nomor membuat QR/cetak lama tidak sah — sama seperti sertifikat atlet.
+- **Hapus satu**, **Hapus terpilih**, dan **Hapus semua…** (khusus Super Admin; pilih *Semua petugas* agar sertifikat atlet aman).
+- **PDF**: tombol **PDF** di tiap baris untuk satu sertifikat; atau centang beberapa (**Pilih semua hasil**) → **Unduh PDF terpilih** menghasilkan **satu berkas PDF berisi semua halaman**, siap dicetak sekaligus. Bila lebih dari 25 sertifikat, otomatis dipecah menjadi beberapa berkas (izinkan unduhan berganda bila browser bertanya).
+
+### 5. Desain sertifikat
+Tanpa pengaturan apa pun, sistem memakai **desain standar** (judul *SERTIFIKAT*, "diberikan kepada", nama, "sebagai WASIT", peran, instansi, event, tanggal, nomor, QR). Untuk desain sendiri, Super Admin membuka **Template Sertifikat**, memilih kejuaraan, lalu pada **Dipakai untuk** memilih:
+
+| Pilihan | Dipakai oleh |
+|---------|--------------|
+| **Semua petugas** | panitia, wasit, juri, dan tim medis sekaligus |
+| **Panitia / Wasit / Juri / Tim Medis** | hanya jenis itu (mengalahkan *Semua petugas*) |
+| **Semua jenis (atlet & petugas)** | juga dipakai petugas bila tidak ada template petugas |
+
+Urutan pemilihan: template **kejuaraan + jenis** → **kejuaraan + Semua petugas** → **kejuaraan + Semua jenis** → pengaturan **bawaan (semua kejuaraan)** dengan urutan yang sama → desain standar. Pada kotak pratinjau tersedia contoh data petugas; tersedia juga isian **{peran}** dan **{jenis}**.
+
+### 6. Hal yang perlu diketahui
+- Pembaruan ini **menambah 2 kolom** di sheet **Sertifikat** (`Peran`, `KartuID`). Isi lama tidak berubah; sertifikat atlet berjalan seperti biasa.
+- Template **"Semua jenis"** yang sudah dibuat untuk atlet **ikut dipakai petugas** sampai Anda membuat template petugas. Bila tidak ingin itu, buat template **Semua petugas**.
+- Nama **Cabor** pada sertifikat petugas diisi hanya bila event memiliki satu cabor; untuk event multi-cabor tidak ditampilkan agar tidak keliru.
+- Pada daftar tempel, dua orang **bernama sama tetapi peran berbeda** (mis. *Wasit Lapangan* dan *Wasit Garis*) dianggap dua sertifikat.
+
+### 7. Cara update dari 5.3.7
+1. **Supabase** (hanya bila memakai Supabase): jalankan ulang **`SETUP_SUPABASE.sql`** (folder `update-supabase`) di **SQL Editor → Run**. Aman diulang; menambah 2 kolom di tabel `Sertifikat`.
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Cabor.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`).
+3. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** (menambah kolom `Peran` dan `KartuID`; data dan rahasia **tidak** ditimpa). Tunggu log `✅ Setup selesai.`
+4. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.3.8"`.
+5. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+6. Uji: buka **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** → klik **Tempel daftar nama…**, pilih *Wasit*, ketik satu nama → **Terbitkan**. Sertifikatnya muncul di daftar **Sertifikat terbit** dengan lencana **Wasit**; klik **PDF** untuk melihat hasilnya.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Kartu "Sertifikat panitia, wasit, juri & tim medis" tidak ada | Frontend belum diperbarui → langkah 5, lalu Ctrl+Shift+R |
+| "Aksi tidak dikenal" saat menerbitkan | Backend belum diperbarui → ganti 4 berkas lalu **Versi baru** (langkah 2–4) |
+| Nama terbit tetapi peran kosong / kolom `Peran` tidak ada di sheet | `setupAppEnvironment` belum dijalankan → langkah 3 |
+| Mode Supabase: galat *column "Peran" does not exist* | `SETUP_SUPABASE.sql` belum dijalankan ulang → langkah 1 |
+| Ringkasan menulis "belum ada kartu petugas di event ini" | Belum ada ID Card aktif berkategori Panitia/Wasit/Juri/Medis pada event itu → buat di menu **ID Card**, atau pakai **Tempel daftar nama…** |
+| "Tidak ada sertifikat baru: semua … sudah punya sertifikat" | Memang sudah terbit semua (tidak dobel). Untuk menerbitkan lagi, hapus yang lama atau ubah perannya |
+| Tombol Terbitkan pada jendela tempel nonaktif | Daftar kosong, melebihi 500 nama, atau semua nama sudah punya sertifikat jenis itu |
+| Sertifikat petugas memakai desain atlet | Ada template **Semua jenis** → buat template **Semua petugas** (atau per peran) di **Template Sertifikat** |
+| Petugas tidak menerima email | Memang tidak dikirim — unduh PDF (satuan atau gabungan) lalu bagikan/cetak |
