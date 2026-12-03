@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.4.1 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.4.2 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -25,6 +25,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 14 | **Rekap & Daftar Juara** (v5.3.9) — daftar juara per nomor, **rekap medali** (sekolah, dojo, atlet, cabor), dan **temuan kroscek** (juara tanpa pendaftaran, podium bolong, skor tidak sama dengan podium, klasemen usang, dst.) lengkap dengan tanda **sudah dikroscek**, cetak, dan Excel | **Rekap & Daftar Juara** — Super Admin, Operator Skor & Verifikator Berkas |
 | 15 | **Cek Peserta** (v5.4.0) — **daftar nama peserta**, **total peserta** (disetujui, menunggu, putra/putri, sekolah, dojo, nomor), **rekap** per sekolah/dojo/kontingen/nomor/cabor/wilayah/tingkat, dan **edit data peserta** dengan validasi serta pratinjau dampak (nomor, tim, ID card, sertifikat, medali) sebelum disimpan | **Cek Peserta** — Super Admin, Operator Skor & Verifikator Berkas |
 | 16 | **Hasil resmi lengkap & e-sertifikat semua nama** (v5.4.1) — **setiap nama** di hasil resmi (juara 1–3, juara 3 tanpa medali, peringkat 4 dst., termasuk tiap anggota tim/pasangan) menjadi hasil di web dan bisa diberi **e-sertifikat sesuai peringkatnya**, termasuk nomor yang belum terdaftar; **klasemen medali tidak berubah** | **Impor Hasil Resmi** (kotak *Masukkan semua nama*) lalu **E-Sertifikat** → *Terbitkan* — Super Admin & Operator Skor |
+| 17 | **Link bukti transfer di Rekap keabsahan pelajar** (v5.4.2) — Excel **Rekap keabsahan pelajar** kini memuat, **per nama atlet**, status bukti dan **tautan Google Drive** bukti transfer yang diunggah akun pendaftarnya | **Laporan & Ekspor** → **Rekap keabsahan pelajar** → **Excel** — Super Admin & Admin Keuangan |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -1155,3 +1156,55 @@ Pilihan lama tetap ada: **matikan** kotak *Masukkan semua nama* bila Anda ingin 
 | Muncul peringatan "nama kembar di data atlet — dipilih otomatis" | Ada dua atlet dengan nama dan sekolah sama; sistem memakai salah satunya. Buka **Cek Peserta**, cari nama itu, dan gabungkan/perbaiki data ganda |
 | Klasemen medali tidak sama dengan berkas resmi | Seharusnya sama (53 / 52 / 52). Periksa **Rekap & Daftar Juara** → temuan *Klasemen medali tidak sinkron*; Super Admin dapat menekan **Hitung ulang klasemen medali**, lalu muat ulang halaman klasemen (Ctrl+Shift+R) |
 | Sertifikat Juara 3 muncul untuk nomor tanpa medali perunggu | Benar: juara 3 tanpa medali tetap juara 3 dan bersertifikat; ia hanya tidak dihitung di klasemen medali |
+
+---
+
+## W. v5.4.2 — Rekap keabsahan pelajar memuat link bukti transfer (Google Drive) per atlet
+
+### 1. Untuk apa
+Panitia keuangan dan verifikasi sering perlu mencocokkan **nama atlet** dengan **bukti transfer** yang diunggah akun pendaftarnya. Sebelumnya Excel **Rekap keabsahan pelajar** hanya memuat status pembayaran (belum bayar / menunggu / lunas). Kini setiap baris atlet juga memuat tautan langsung ke berkas bukti di Google Drive.
+
+### 2. Cara memakai
+1. **Laporan & Ekspor** → pilih **event** → kartu **Rekap keabsahan pelajar** → **Excel**.
+2. Buka berkas `Keabsahan_<kode event>.xlsx`, lembar **Keabsahan**. Satu baris = satu atlet (nama di kolom **Atlet**). Kolom baru, tepat setelah **Status bayar**:
+
+| Kolom | Isi |
+|-------|-----|
+| **ID Tagihan** | Nomor tagihan pengajuan atlet itu (sama dengan di Excel Keuangan) |
+| **Status Bukti** | *Terverifikasi*, *Menunggu*, *Ditolak*, *Belum ada pembayaran*, *Terverifikasi (tanpa berkas bukti — Manual / Lynk.id)*, atau *Bukti diunggah* (pendaftaran alur lama) |
+| **Tgl Bukti** | Waktu pembayaran yang dipakai |
+| **Link Bukti Transfer** | Tautan Google Drive ke berkas bukti. Sel **bisa diklik** di Excel (klik, atau Ctrl+klik) |
+
+3. Baris judul sudah dipasangi **filter**: ketik atau urutkan kolom **Atlet** untuk mencari nama tertentu. Lembar **Catatan** menjelaskan arti kolom di atas.
+
+### 3. Aturan yang dipakai
+- **Satu transfer = satu pengajuan.** Peserta membayar per pengajuan (satu akun, satu tagihan), jadi **semua atlet dalam pengajuan yang sama memakai tautan bukti yang sama**. Saring kolom **Pengajuan** atau **Akun** untuk melihat kelompoknya.
+- **Bukti yang dipakai** (urutan): pembayaran pada tagihan pengajuan itu (*terverifikasi* lebih dulu, lalu *menunggu*, lalu *ditolak*; bila sama, yang terbaru) → berkas bukti yang tercatat di pengajuan → berkas bukti di pendaftaran (alur lama tanpa akun). Tagihan yang sudah **dibatalkan** dilewati bila ada tagihan penggantinya.
+- **Kosong?** Tagihan belum dibayar, atau dilunasi manual / lewat Lynk.id tanpa berkas bukti (lihat **Status Bukti**).
+- Bila peserta mengunggah ulang karena ditolak, tautan menunjuk bukti terbaik yang masih berlaku. Seluruh riwayat unggahan ada di Excel **Keuangan**, lembar **Pembayaran**.
+
+### 4. Siapa yang melihat tautan
+- Kolom bukti hanya ada untuk **Super Admin** dan **Admin Keuangan**. **Verifikator Berkas** tetap bisa mengunduh rekap keabsahan, tetapi **tanpa** empat kolom bukti (sama seperti detail pengajuan di Verifikasi Berkas, yang juga tidak menampilkan berkas bukti transfer kepadanya). Lembar **Catatan** menyebutkan hal ini.
+- Folder Drive **Bukti_Pembayaran** sengaja **tidak dipublikasikan** (berisi nama dan nomor rekening peserta). Tautan hanya terbuka untuk **akun Google yang punya akses ke folder itu**. Admin Keuangan dengan akun Google lain perlu diberi akses **Pelihat**: Google Drive pemilik aplikasi → folder **Penggerak_Olahraga_Indonesia** → **Bukti_Pembayaran** → klik kanan → **Bagikan** → email → peran **Pelihat**. Jangan mengubahnya menjadi *"Siapa saja yang memiliki link"*.
+- Hati-hati membagikan berkas Excel-nya: tautan tidak membuka berkas bagi orang tanpa izin Drive, tetapi isinya memuat NIK, NISN, dan nama akun.
+
+### 5. Hal yang perlu diketahui
+- **Tidak ada kolom, sheet, atau tabel baru** dan **tidak ada langkah SQL**. Data yang dipakai sudah ada: pengajuan, tagihan, dan pembayaran.
+- Lembar dan kolom lama **tidak berubah urutannya**; empat kolom bukti disisipkan setelah **Status bayar**. Bila Anda memiliki rumus atau tabel pivot yang merujuk nomor kolom setelah **Status bayar**, perbarui rujukannya.
+- Rekap membaca data yang sedang dimuat panel admin. Bila ada pembayaran baru dari akun lain, muat ulang halaman (Ctrl+Shift+R) sebelum mengunduh.
+
+### 6. Cara update dari 5.4.1
+1. **Supabase**: tidak perlu menjalankan SQL.
+2. **Apps Script**: ganti isi **`Rest.gs`** saja (hanya angka versi), lalu **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.4.2"`. (Tidak perlu menjalankan `setupAppEnvironment`.)
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**. Perubahan fiturnya ada di frontend.
+4. Uji: **Laporan & Ekspor** → pilih event yang sudah punya pembayaran → **Rekap keabsahan pelajar → Excel**. Di lembar **Keabsahan**, gulir ke kolom **Link Bukti Transfer** → klik satu tautan (harus membuka berkas bukti bila akun Google Anda punya akses ke folder).
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Kolom **Link Bukti Transfer** tidak ada | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R. Atau Anda masuk sebagai **Verifikator Berkas** (tidak menerima kolom ini) |
+| Tautan membuka halaman **"Perlu izin"** | Akun Google yang dipakai belum punya akses ke folder **Bukti_Pembayaran** → bagian 4 |
+| Tautan kosong untuk atlet yang sudah lunas | Dilunasi manual / lewat Lynk.id, jadi memang tanpa berkas (lihat **Status Bukti**) |
+| Tautan kosong dan **Status Bukti** = *Belum ada pembayaran* | Akun belum membayar atau belum mengunggah bukti; atau tagihan belum terbit |
+| Dua atlet berbeda memiliki tautan yang sama | Benar: keduanya satu pengajuan, satu transfer (bagian 3) |
+| Berkas bukti tidak ditemukan (*"File not found"*) | Berkas dihapus dari Drive, atau folder dipindahkan ke akun lain. ID berkas tetap tercatat di lembar **Pembayaran** Excel Keuangan |
+| Spanduk "Backend Apps Script masih v5.4.1" | Berkas `Rest.gs` sudah diganti tetapi **Versi baru** belum diterapkan → langkah 2 |
