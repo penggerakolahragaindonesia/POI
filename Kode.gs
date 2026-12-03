@@ -768,6 +768,12 @@ function apiRegStatus_(ctx, d) {
 }
 
 // ── Podium & medali ──
+/** v5.4.1 — penanda hasil resmi: juara 3 TANPA medali (mis. "PERINGKAT 3" di SIMPERKEMI). Tetap tercatat sebagai juara 3 & boleh bersertifikat, tetapi tidak masuk klasemen medali. */
+const HASIL_TM = 'SIMPERKEMI:TM';
+/** Juara 1–3 (podium), termasuk juara 3 tanpa medali. Peringkat 4 dst. hanya hasil, bukan podium. */
+function hasilPodium_(h) { const pr = Number(h.Peringkat); return pr >= 1 && pr <= 3; }
+/** Dihitung sebagai medali di klasemen: juara 1–3 kecuali yang bertanda tanpa-medali. */
+function hasilMedali_(h) { return hasilPodium_(h) && String(h.Catatan || '') !== HASIL_TM; }
 function apiPodiumSave_(ctx, d) {
   const eventId = String(d.eventId || ''), katId = String(d.kategoriId || '');
   if (!eventId || !katId) return fail_('Event dan kategori wajib.');
@@ -779,7 +785,10 @@ function apiPodiumSave_(ctx, d) {
     const tim = ids.length > 1 ? uid_('TIM') : '';
     ids.forEach(function (pid) { baru.push([uid_('HSL'), eventId, katId, pid, tim, String(pr), clean_(pl.nilai, 20), '']); });
   });
-  const sisa = readSheet_('Hasil').filter(function (h) { return h.KategoriID !== katId; }).map(function (h) { return toRow_('Hasil', h); });
+  // peringkat 4 dst. (hasil resmi) bukan bagian podium: tidak ikut diganti. Juara 3 tanpa medali tetap bertanda bila atletnya tidak berubah.
+  const lama = readSheet_('Hasil'), tm = {}; lama.forEach(function (h) { if (h.KategoriID === katId && String(h.Peringkat) === '3' && String(h.Catatan || '') === HASIL_TM) tm[h.PesertaID] = 1; });
+  baru.forEach(function (r) { if (r[5] === '3' && tm[r[3]]) r[7] = HASIL_TM; });
+  const sisa = lama.filter(function (h) { return h.KategoriID !== katId || Number(h.Peringkat) > 3; }).map(function (h) { return toRow_('Hasil', h); });
   rewrite_('Hasil', sisa.concat(baru));
   rebuildMedali_();
   catat_(ctx, 'Hasil:' + katId, 'podium ' + baru.length + ' entri');
@@ -798,7 +807,7 @@ function hitungMedali_() {
     });
   }
   readSheet_('Hasil').forEach(function (h) {
-    const pr = Number(h.Peringkat), p = peserta[h.PesertaID]; if (!p || pr < 1 || pr > 3) return;
+    const pr = Number(h.Peringkat), p = peserta[h.PesertaID]; if (!p || !hasilMedali_(h)) return;
     tambah(h.EventID, 'peserta', p.ID, p.Nama, pr);
     const u = [h.EventID, h.KategoriID, pr, h.TimID || h.PesertaID].join('|');
     if (seen[u]) return; seen[u] = 1;

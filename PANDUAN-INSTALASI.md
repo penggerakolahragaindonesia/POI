@@ -1,6 +1,6 @@
 # Penggerak Olahraga Indonesia v5 — Panduan Instalasi & Operasional
 
-Versi 5.4.0. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
+Versi 5.4.1. Versi 5 mengubah aplikasi menjadi **frontend statis di GitHub Pages** + **Google Apps Script sebagai REST API JSON**. Basis data bisa **Google Sheets** (bawaan) atau **Supabase/PostgreSQL** (opsional, bisa bolak-balik). Semua rahasia tersimpan di **Script Properties**.
 
 > Panduan interaktif (tombol salin nama & isi tiap berkas, centang kemajuan) tersedia sebagai halaman terpisah. Dokumen ini adalah versi lengkapnya.
 
@@ -67,7 +67,7 @@ penggerak-olahraga-v5/
 4. Pilih fungsi **`setupAppEnvironment`** → **▷ Jalankan** → izinkan akses (Lanjutan → Buka … (tidak aman) → Izinkan). Tunggu log `✅ Setup selesai.`
 5. **Catat kata sandi darurat** yang tampil sekali di log (`🔐 AKSES DARURAT`). Hilang? Jalankan `resetAksesDarurat`.
 6. **Deploy → Deployment baru → Aplikasi web** · Jalankan sebagai **Saya** · Akses **Siapa saja** → salin URL `/exec`.
-7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.4.0",…`
+7. Uji: buka `URL_EXEC?action=ping` → harus tampil `{"success":true,"data":{"app":"Penggerak Olahraga Indonesia","versi":"5.4.1",…`
 
 `setupAppEnvironment` aman dijalankan ulang: tidak menimpa rahasia, spreadsheet, atau data yang sudah ada.
 
@@ -124,7 +124,8 @@ penggerak-olahraga-v5/
 13. **Sertifikat petugas** (Super Admin & Operator Skor): **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** → pilih event → **Terbitkan dari ID Card** (memakai ID Card aktif berkategori Panitia/Wasit/Juri/Medis) atau **Tempel daftar nama…** (daftar dari Excel: Nama · Peran · Instansi). Nomor `SRT-…` dan QR dibuat otomatis, tidak ada dobel bila diulang, maks. 500 nama sekali terbit. Ubah/hapus lewat daftar **Sertifikat terbit** (saring *Semua petugas*, *Panitia*, *Wasit*, *Juri*, *Tim Medis*); **Unduh PDF terpilih** menggabungkan banyak sertifikat dalam satu PDF siap cetak. Desain sendiri: **Template Sertifikat** → *Dipakai untuk* → **Semua petugas** atau per peran. Tidak mengirim email (rincian di `PANDUAN-UPDATE-v5.2.md` bagian S).
 14. **Rekap & daftar juara** (Super Admin, Operator Skor & Verifikator Berkas): **Rekap & Daftar Juara** → pilih event. Tab **Daftar juara** menampilkan juara tiap nomor, **Rekap medali** menampilkan klasemen sekolah/dojo/atlet/cabor, dan **Temuan kroscek** menandai hal yang perlu diperiksa (juara tanpa pendaftaran, podium bolong, skor tidak sama dengan podium, klasemen usang). Tandai nomor yang sudah dicek dengan **Tandai**; tanda otomatis berubah menjadi *Podium berubah* bila podium diganti sesudahnya. Bisa dicetak atau diunduh sebagai Excel.
 15. **Cek peserta** (Super Admin, Operator Skor & Verifikator Berkas): **Cek Peserta** (di bawah *Data Master*) → pilih event. Lima kartu menampilkan **total atlet terdaftar** (disetujui/menunggu), putra/putri, entri nomor, kontingen/sekolah/dojo/official, dan kelengkapan data. Tab **Daftar peserta** memuat **nama peserta** yang bisa dicari (nama, NIK, NISN, sekolah, dojo) dan disaring (status, jenis kelamin, kondisi data, nomor, cabor); tab **Rekap** menghitung peserta per sekolah, dojo, kontingen, nomor, cabor, wilayah, tingkat, atau jenis kelamin. Tombol **Lihat / ubah** membuka data atlet untuk **diperbaiki** (nama, NIK, NISN, tanggal lahir, sekolah, dojo, kontak, dsb.): klik **Periksa perubahan** untuk melihat *Sebelum → Sesudah* dan dampaknya (syarat nomor, aturan tim, ID card, sertifikat, medali), lalu **Simpan perubahan**. Perubahan tercatat di **Log Aktivitas** (isian pribadi hanya dicatat nama isiannya). Bisa dicetak atau diunduh sebagai Excel tanpa NIK/HP (rincian di `PANDUAN-UPDATE-v5.2.md` bagian U).
-16. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
+16. **Hasil resmi lengkap & e-sertifikat semua nama** (Super Admin & Operator Skor, v5.4.1): di **Impor Hasil Resmi** biarkan kotak **Masukkan semua nama ke hasil resmi** menyala → **Pindai** → **Terapkan**. Semua nama di berkas — juara 1–3, juara 3 tanpa medali, peringkat 4 dst., termasuk tiap anggota tim/pasangan — menjadi hasil di web (atlet yang belum ada dibuat otomatis; data boleh belum lengkap) dan **klasemen medali tetap hanya medali resmi**. Lalu **E-Sertifikat** → pilih event → *Prestasi saja* → pastikan **Termasuk peringkat 4 dst.** menyala → **Terbitkan**: satu sertifikat per nama sesuai peringkatnya. Mengimpor ulang berkas yang sama aman (hasil diganti, tidak ada data ganda). Rinciannya di `PANDUAN-UPDATE-v5.2.md` bagian V.
+17. Uji satu alur: akun peserta uji → atlet → pendaftaran → verifikasi berkas → bayar → verifikasi keuangan → pindai QR kwitansi (**ASLI & TERDAFTAR**).
 
 ---
 

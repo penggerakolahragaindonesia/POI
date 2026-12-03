@@ -29,12 +29,17 @@ const PUB_MORE = [['portofolio', 'Portofolio', 'briefcase'], ['galeri', 'Galeri'
 const LOGO = (window.__LOGO__ && window.__LOGO__.s) || '', LOGO_L = (window.__LOGO__ && (window.__LOGO__.l || window.__LOGO__.s)) || '';
 const SITE = 'Penggerak Olahraga Indonesia';
 const set = k => (S.d && S.d.set && S.d.set[k]) || '';
+/* v5.4.1 — hasil resmi lengkap: Hasil memuat SEMUA nama berperingkat. Medali hanya juara 1–3 yang tidak bertanda "tanpa medali" (HASIL_TM); peringkat 4 dst. tidak masuk podium/medali. */
+const HASIL_TM = 'SIMPERKEMI:TM';
+const isPod = h => { const p = +h.Peringkat; return p >= 1 && p <= 3; };
+const isMed = h => isPod(h) && h.Catatan !== HASIL_TM;
+const juaraLabel = pr => +pr >= 4 ? 'Peringkat ' + (+pr) : 'Juara ' + pr;
 
 function buildIndex() {
   const m = (arr, k) => { const o = {}; (arr || []).forEach(r => o[r[k || 'ID']] = r); return o; };
   const d = S.d;
   IX = { ev: m(d.event), kat: m(d.kategori), pes: m(d.peserta), sek: m(d.sekolah), doj: m(d.dojo), mch: m(d.pertandingan), cab: m(d.cabor), med: {} };
-  (d.hasil || []).forEach(h => { const p = +h.Peringkat; if (p < 1 || p > 3) return; const r = IX.med[h.PesertaID] || (IX.med[h.PesertaID] = { E: 0, P: 0, B: 0 }); p === 1 ? r.E++ : p === 2 ? r.P++ : r.B++; });
+  (d.hasil || []).forEach(h => { const p = +h.Peringkat; if (!isMed(h)) return; const r = IX.med[h.PesertaID] || (IX.med[h.PesertaID] = { E: 0, P: 0, B: 0 }); p === 1 ? r.E++ : p === 2 ? r.P++ : r.B++; });
 }
 function setData(b) {
   bukaData(b);
@@ -287,7 +292,7 @@ function standings(eventId, by) {
   const subOf = p => by === 'atlet' ? [(IX.sek[p.SekolahID] || {}).Nama, (IX.doj[p.DojoID] || {}).Nama].filter(Boolean).join(' • ') : '';
   S.d.hasil.forEach(h => {
     if (eventId && h.EventID !== eventId) return;
-    const pr = +h.Peringkat; if (pr < 1 || pr > 3) return; const p = IX.pes[h.PesertaID]; if (!p) return;
+    const pr = +h.Peringkat; if (!isMed(h)) return; const p = IX.pes[h.PesertaID]; if (!p) return;
     if (by !== 'atlet') { const u = [h.EventID, h.KategoriID, pr, h.TimID || h.PesertaID].join('|'); if (seen[u]) return; seen[u] = 1; }
     const o = get(p, subOf(p)); if (!o) return; if (!o.sub) o.sub = (by === 'dojo' ? IX.doj[p.DojoID] : IX.sek[p.SekolahID] || {}).Kota || '';
     pr === 1 ? o.E++ : pr === 2 ? o.P++ : o.B++;
@@ -359,7 +364,7 @@ ROUTES.beranda = {
   title: 'Beranda',
   render(el) {
     const e = activeEvent(), d = S.d, up = d.event.filter(x => x.Status !== 'selesai').sort((a, b) => a.TglMulai < b.TglMulai ? -1 : 1).slice(0, 3);
-    const medN = d.hasil.filter(h => +h.Peringkat >= 1 && +h.Peringkat <= 3).length;
+    const medN = d.hasil.filter(isMed).length;
     const news = d.berita.slice().sort((a, b) => (b.Sematkan === 'TRUE') - (a.Sematkan === 'TRUE') || (b.Tanggal < a.Tanggal ? -1 : 1)).slice(0, 3);
     el.innerHTML = '<section class="hero"><div class="hero-in"><div><span class="pill pill-gold">Tingkat Nasional</span><h1 style="margin-top:14px">' + esc(set('nama_situs')) + '<em>Tingkat Pelajar</em></h1><p>' + esc(set('tagline')) + '</p><div class="actions">' +
       (e && regOpen(e) ? '<button class="btn-sk btn-red" data-nav="daftar" data-ev="' + esc(e.ID) + '">' + ic('person-plus') + ' Daftar Sekarang</button>' : '') + '<button class="btn-sk btn-ghost" data-nav="jadwal">' + ic('calendar3') + ' Lihat Jadwal Pertandingan</button></div></div>' +
@@ -441,7 +446,7 @@ ROUTES.klasemen = {
   render(el) {
     const f = S.ui.kl = S.ui.kl || { ev: '', mode: 'medali', by: 'dojo' };
     const rows = (f.mode === 'medali' ? sortMedal : sortPoin)(standings(f.ev, f.by));
-    const tot = { E: 0, P: 0, B: 0 }; S.d.hasil.forEach(h => { if (f.ev && h.EventID !== f.ev) return; const p = +h.Peringkat; p === 1 ? tot.E++ : p === 2 ? tot.P++ : p === 3 ? tot.B++ : 0; });
+    const tot = { E: 0, P: 0, B: 0 }; S.d.hasil.forEach(h => { if (f.ev && h.EventID !== f.ev) return; const p = isMed(h) ? +h.Peringkat : 0; p === 1 ? tot.E++ : p === 2 ? tot.P++ : p === 3 ? tot.B++ : 0; });
     el.innerHTML = '<div class="wrap"><div class="page-h"><div class="eyebrow">' + ic('broadcast') + ' Data resmi diperbarui langsung dari meja tatami</div><h1>Klasemen medali & peringkat</h1><p>Perolehan medali dan poin prestasi atlet, dojo, serta sekolah.</p></div>' +
       '<div class="filters" style="grid-template-columns:1fr"><select class="in" data-ch="kl" data-k="ev" aria-label="Pilih event"><option value="">Semua event (akumulasi)</option>' + S.d.event.map(e => '<option value="' + esc(e.ID) + '"' + (e.ID === f.ev ? ' selected' : '') + '>' + esc(e.Nama) + '</option>').join('') + '</select></div>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px"><div class="seg"><button class="' + (f.mode === 'medali' ? 'on' : '') + '" data-act="klSet" data-k="mode" data-v="medali">Klasemen medali</button><button class="' + (f.mode === 'poin' ? 'on' : '') + '" data-act="klSet" data-k="mode" data-v="poin">Peringkat poin</button></div><div class="seg"><button class="' + (f.by === 'dojo' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="dojo">Dojo</button><button class="' + (f.by === 'sekolah' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="sekolah">Sekolah</button><button class="' + (f.by === 'atlet' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="atlet">Atlet</button></div></div>' +
@@ -493,7 +498,7 @@ ROUTES['atlet-profil'] = {
     const evs = {}; ms.forEach(x => evs[x.EventID] = 1); S.d.hasil.forEach(h => { if (h.PesertaID === p.ID) evs[h.EventID] = 1; });
     const hist = Object.keys(evs).map(id => IX.ev[id]).filter(Boolean).sort((a, b) => a.TglMulai < b.TglMulai ? 1 : -1).map(e => {
       const hs = S.d.hasil.filter(h => h.PesertaID === p.ID && h.EventID === e.ID), mm = ms.filter(x => x.EventID === e.ID);
-      return '<div><b>' + esc(e.Nama) + '</b> <span class="muted" style="font-size:12px">' + esc(fdate(e.TglMulai)) + '</span>' + hs.map(h => '<div><span class="pill ' + (+h.Peringkat === 1 ? 'pill-gold' : 'pill-gray') + '">Juara ' + esc(h.Peringkat) + '</span> ' + esc(katOf(h.KategoriID).Nama) + '</div>').join('') + (!hs.length ? '<div class="muted">' + mm.length + ' pertandingan diikuti</div>' : '') + '</div>';
+      return '<div><b>' + esc(e.Nama) + '</b> <span class="muted" style="font-size:12px">' + esc(fdate(e.TglMulai)) + '</span>' + hs.map(h => '<div><span class="pill ' + (+h.Peringkat === 1 ? 'pill-gold' : 'pill-gray') + '">' + esc(juaraLabel(h.Peringkat)) + '</span> ' + esc(katOf(h.KategoriID).Nama) + '</div>').join('') + (!hs.length ? '<div class="muted">' + mm.length + ' pertandingan diikuti</div>' : '') + '</div>';
     }).join('');
     const gal = S.d.dokumentasi.filter(x => (x.Judul + ' ' + x.Deskripsi).toLowerCase().includes(p.Nama.toLowerCase()));
     el.innerHTML = '<div class="wrap"><div class="crumb"><a href="javascript:void(0)" data-act="back">' + ic('arrow-left') + ' Direktori atlet</a></div><div class="card-sk" style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;border-top:4px solid var(--gold)"><div class="avatar lg">' + (p.Foto ? '<img alt="' + esc(p.Nama) + '" src="' + esc(imgUrl(p.Foto, 300)) + '">' : esc(initials(p.Nama))) + '</div><div style="flex:1;min-width:220px"><h1 style="font-size:38px">' + esc(p.Nama) + '</h1><div class="muted">' + esc((IX.sek[p.SekolahID] || {}).Nama || '') + ' • ' + esc((IX.doj[p.DojoID] || {}).Nama || '') + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + sabukPill(p.Sabuk) + (p.Umur !== '' ? '<span class="pill pill-gray">' + esc(p.Umur) + ' tahun</span>' : '') + (p.KTAm ? '<span class="pill pill-gray">KTA ' + esc(p.KTAm) + '</span>' : '') + '</div></div></div>' +
@@ -1619,7 +1624,8 @@ ACT.pdSave = () => {
   const places = [], map = { '1': 1, '2': 2, '3a': 3, '3b': 3 }; Object.keys(map).forEach(k => { const ids = $$('.pd-s[data-slot="' + k + '"]').map(s => s.value).filter(Boolean); if (ids.length) places.push({ peringkat: map[k], pesertaIds: ids }); });
   const all = [].concat.apply([], places.map(p => p.pesertaIds)); if (new Set(all).size !== all.length) { toast('Satu atlet tidak boleh menempati dua posisi.', 'bad'); return; }
   const kat = S.pd.kat, ev = (S.a.Kategori.find(x => x.ID === kat) || {}).EventID, prev = S.a.Hasil.slice();
-  S.a.Hasil = S.a.Hasil.filter(h => h.KategoriID !== kat); places.forEach(p => { const tim = p.pesertaIds.length > 1 ? uid('TIM') : ''; p.pesertaIds.forEach(pid => S.a.Hasil.push({ ID: uid('HSL'), EventID: ev, KategoriID: kat, PesertaID: pid, TimID: tim, Peringkat: String(p.peringkat), Nilai: '', Catatan: '' })); });
+  const tm = {}; S.a.Hasil.forEach(h => { if (h.KategoriID === kat && String(h.Peringkat) === '3' && h.Catatan === HASIL_TM) tm[h.PesertaID] = 1; });   // juara 3 tanpa medali tetap bertanda; peringkat 4 dst. tidak ikut diganti
+  S.a.Hasil = S.a.Hasil.filter(h => h.KategoriID !== kat || +h.Peringkat > 3); places.forEach(p => { const tim = p.pesertaIds.length > 1 ? uid('TIM') : ''; p.pesertaIds.forEach(pid => S.a.Hasil.push({ ID: uid('HSL'), EventID: ev, KategoriID: kat, PesertaID: pid, TimID: tim, Peringkat: String(p.peringkat), Nilai: '', Catatan: p.peringkat === 3 && tm[pid] ? HASIL_TM : '' })); });
   closeModal(); afterLocal(); persist('podium.save', { eventId: ev, kategoriId: kat, places }, { rollback: () => { S.a.Hasil = prev; afterLocal(); }, ok: r => toast(r.message, 'ok') });
 };
 
@@ -2063,10 +2069,11 @@ function hasilView(kid) {
   return head + body;
 }
 function podiumOf(kid) {
-  const h = S.d.hasil.filter(x => x.KategoriID === kid && +x.Peringkat >= 1 && +x.Peringkat <= 3); if (!h.length) return '';
-  const g = {}; h.forEach(x => { const key = (x.TimID || x.PesertaID) + '|' + x.Peringkat; (g[key] = g[key] || { pr: +x.Peringkat, ids: [] }).ids.push(x.PesertaID); });
-  const l = Object.values(g).sort((a, b) => a.pr - b.pr);
-  return '<div class="podium">' + l.map(x => '<div class="pd pd' + x.pr + '"><span class="pd-m">' + (x.pr === 1 ? '🥇' : x.pr === 2 ? '🥈' : '🥉') + '</span><b>' + x.ids.map(i => esc((IX.pes[i] || {}).Nama || i)).join(', ') + '</b><small>' + esc(entryInst(x.ids[0])) + '</small></div>').join('') + '</div>';
+  const all = S.d.hasil.filter(x => x.KategoriID === kid && +x.Peringkat >= 1), h = all.filter(isPod); if (!all.length) return '';
+  const grp = rows => { const g = {}; rows.forEach(x => { const key = (x.TimID || x.PesertaID) + '|' + x.Peringkat; (g[key] = g[key] || { pr: +x.Peringkat, tm: x.Catatan === HASIL_TM, ids: [] }).ids.push(x.PesertaID); }); return Object.values(g).sort((a, b) => a.pr - b.pr); };
+  const l = grp(h), lain = grp(all.filter(x => !isPod(x)));
+  return (l.length ? '<div class="podium">' + l.map(x => '<div class="pd pd' + x.pr + '"><span class="pd-m">' + (x.tm ? '🏅' : x.pr === 1 ? '🥇' : x.pr === 2 ? '🥈' : '🥉') + '</span><b>' + x.ids.map(i => esc((IX.pes[i] || {}).Nama || i)).join(', ') + '</b><small>' + esc(entryInst(x.ids[0])) + (x.tm ? ' • tanpa medali' : '') + '</small></div>').join('') + '</div>' : '')
+    + (lain.length ? '<details class="pd-lain" style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Peringkat ' + lain[0].pr + '–' + lain[lain.length - 1].pr + ' (' + lain.length + ' ' + (lain.some(x => x.ids.length > 1) ? 'tim/pasangan' : 'peserta') + ')</summary><ul style="margin:6px 0 0;padding-left:20px;font-size:13.5px">' + lain.map(x => '<li><b>' + x.pr + '.</b> ' + x.ids.map(i => esc((IX.pes[i] || {}).Nama || i)).join(', ') + ' <span class="muted">' + esc(entryInst(x.ids[0])) + '</span></li>').join('') + '</ul></details>' : '');
 }
 function terukurView(k, sk) {
   if (!sk.length) return '<div class="card-sk" style="margin-top:12px">' + empty('stopwatch', 'Start list belum diterbitkan.') + '</div>';
@@ -2137,7 +2144,7 @@ ROUTES.klasemen = {
   render(el) {
     const f = S.ui.kl = S.ui.kl || { ev: '', th: '', cab: '', mode: 'medali', by: 'sekolah' }; if (f.by === undefined) f.by = 'sekolah';
     const rows = (f.mode === 'medali' ? sortMedal : sortPoin)(standingsF(f)), th = Array.from(new Set(S.d.event.map(e => (e.TglMulai || '').slice(0, 4)).filter(Boolean))).sort().reverse();
-    const tot = { E: 0, P: 0, B: 0 }; S.d.hasil.forEach(h => { if ((f.ev && h.EventID !== f.ev) || (f.th && ((IX.ev[h.EventID] || {}).TglMulai || '').slice(0, 4) !== f.th) || (f.cab && (IX.kat[h.KategoriID] || {}).CaborID !== f.cab)) return; const p = +h.Peringkat; p === 1 ? tot.E++ : p === 2 ? tot.P++ : p === 3 ? tot.B++ : 0; });
+    const tot = { E: 0, P: 0, B: 0 }; S.d.hasil.forEach(h => { if ((f.ev && h.EventID !== f.ev) || (f.th && ((IX.ev[h.EventID] || {}).TglMulai || '').slice(0, 4) !== f.th) || (f.cab && (IX.kat[h.KategoriID] || {}).CaborID !== f.cab)) return; const p = isMed(h) ? +h.Peringkat : 0; p === 1 ? tot.E++ : p === 2 ? tot.P++ : p === 3 ? tot.B++ : 0; });
     el.innerHTML = '<div class="wrap"><div class="page-h"><div class="eyebrow">' + ic('broadcast') + ' Data resmi dari meja pertandingan</div><h1>Klasemen & rekapitulasi</h1><p>Perolehan medali sekolah, klub, dan atlet — per kejuaraan maupun akumulasi tahunan.</p></div>' +
       '<div class="filters"><select class="in" data-ch="kl" data-k="ev" aria-label="Event">' + selOpts(S.d.event.map(e => [e.ID, e.Nama]), f.ev, 'Semua event') + '</select><select class="in" data-ch="kl" data-k="th" aria-label="Tahun">' + selOpts(th.map(t => [t, 'Akumulasi ' + t]), f.th, 'Semua tahun') + '</select><select class="in" data-ch="kl" data-k="cab" aria-label="Cabor">' + selOpts(S.d.cabor.map(c => [c.ID, c.Nama]), f.cab, 'Semua cabor') + '</select></div>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px"><div class="seg"><button class="' + (f.mode === 'medali' ? 'on' : '') + '" data-act="klSet" data-k="mode" data-v="medali">Klasemen medali</button><button class="' + (f.mode === 'poin' ? 'on' : '') + '" data-act="klSet" data-k="mode" data-v="poin">Peringkat poin</button></div><div class="seg"><button class="' + (f.by === 'sekolah' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="sekolah">Sekolah</button><button class="' + (f.by === 'dojo' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="dojo">Klub / dojo</button><button class="' + (f.by === 'atlet' ? 'on' : '') + '" data-act="klSet" data-k="by" data-v="atlet">Atlet</button></div><span class="sp"></span><button class="btn-sk btn-ghost btn-sm" data-act="klCsv">' + ic('download') + ' CSV</button></div>' +
@@ -2272,7 +2279,7 @@ async function sertPdf(g, halaman) {
   let fs = 120; c.font = '700 ' + fs + 'px ' + B; while (fs > 70 && c.measureText(String(g.nama).toUpperCase()).width > W - 500) { fs -= 4; c.font = '700 ' + fs + 'px ' + B; }
   txtC(c, String(g.nama).toUpperCase(), W / 2, 830, '700 ' + fs + 'px ' + B, '#1A1A1A', 'center'); c.fillStyle = '#FEBD01'; c.fillRect(W / 2 - 420, 862, 840, 6);
   if (g.instansi) txtC(c, g.instansi, W / 2, 925, '600 40px ' + I, '#1F4A3A', 'center');
-  const l1 = stf ? 'sebagai ' + (g.peran || stf) + (g.cabor ? ' cabang olahraga ' + g.cabor : '') : pres ? 'sebagai JUARA ' + g.peringkat + (g.nomor ? ' — ' + g.nomor : '') : 'sebagai peserta' + (g.cabor ? ' cabang olahraga ' + g.cabor : ''), tebal = pres || !!stf;
+  const l1 = stf ? 'sebagai ' + (g.peran || stf) + (g.cabor ? ' cabang olahraga ' + g.cabor : '') : pres ? 'sebagai ' + juaraLabel(g.peringkat).toUpperCase() + (g.nomor ? ' — ' + g.nomor : '') : 'sebagai peserta' + (g.cabor ? ' cabang olahraga ' + g.cabor : ''), tebal = pres || !!stf;
   txtC(c, l1, W / 2, 1010, (tebal ? '700 52px ' : '400 42px ') + (tebal ? B : I), tebal ? '#123A2D' : '#1A1A1A', 'center', W - 400);
   txtC(c, 'pada ' + g.event, W / 2, 1080, '600 40px ' + I, '#1A1A1A', 'center', W - 400);
   txtC(c, [g.tempat, frange(g.tanggal, g.tanggalAkhir)].filter(Boolean).join(' • '), W / 2, 1135, '400 34px ' + I, '#5B6470', 'center', W - 400);
@@ -3171,9 +3178,9 @@ const _sertRender = ROUTES['a-sert'].render;
 ROUTES['a-sert'].title = 'E-Sertifikat';
 ROUTES['a-sert'].render = function (el) {
   _sertRender(el); const ev = (S.cert || {}).ev || (activeEvent() || {}).ID || '', gen = (S.a.Sertifikat || []).filter(s => !s.FileID);
-  el.querySelector('.adm-h').insertAdjacentHTML('afterend', '<div class="card-sk" style="margin-bottom:16px;border-top:4px solid var(--gold)"><h3>' + ic('qr-code') + ' E-sertifikat digital ber-QR</h3><p class="muted" style="font-size:13px">Terbitkan otomatis untuk semua peserta sah (partisipasi) dan peraih podium (prestasi). Atlet mengunduh sendiri di menu E-Sertifikat; keaslian dicek lewat QR.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select class="in" style="max-width:340px" id="ceEv">' + selOpts(evOpts(), ev, 'Pilih event') + '</select><select class="in" style="max-width:220px" id="ceJ">' + selOpts([['semua', 'Partisipasi + prestasi'], ['prestasi', 'Prestasi saja'], ['partisipasi', 'Partisipasi saja']], 'semua', '') + '</select><button class="btn-sk btn-red" data-act="ceIssue">' + ic('magic') + ' Terbitkan</button><span class="muted" style="font-size:12px">' + gen.length + ' e-sertifikat digital terbit</span></div></div>');
+  el.querySelector('.adm-h').insertAdjacentHTML('afterend', '<div class="card-sk" style="margin-bottom:16px;border-top:4px solid var(--gold)"><h3>' + ic('qr-code') + ' E-sertifikat digital ber-QR</h3><p class="muted" style="font-size:13px">Terbitkan otomatis untuk semua peserta sah (partisipasi) dan semua nama di hasil resmi (prestasi: juara 1–3 dan peringkat 4 dst.; anggota tim/pasangan masing-masing satu sertifikat). Atlet mengunduh sendiri di menu E-Sertifikat; keaslian dicek lewat QR.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select class="in" style="max-width:340px" id="ceEv">' + selOpts(evOpts(), ev, 'Pilih event') + '</select><select class="in" style="max-width:220px" id="ceJ">' + selOpts([['semua', 'Partisipasi + prestasi'], ['prestasi', 'Prestasi saja'], ['partisipasi', 'Partisipasi saja']], 'semua', '') + '</select><label class="chk" style="font-size:13px"><input type="checkbox" id="ceLain" checked><span>Termasuk peringkat 4 dst. (hasil resmi)</span></label><button class="btn-sk btn-red" data-act="ceIssue">' + ic('magic') + ' Terbitkan</button><span class="muted" style="font-size:12px">' + gen.length + ' e-sertifikat digital terbit</span></div></div>');
 };
-ACT.ceIssue = el => { const ev = $('#ceEv').value; if (!ev) { toast('Pilih event.', 'bad'); return; } const done = busy(el, 'Menerbitkan…'); persist('cert.issue', { eventId: ev, jenis: $('#ceJ').value }, { ok: r => { done(); toast(r.message, 'ok'); reloadAdmin().then(() => mount('a-sert', true)); }, rollback: done }); };
+ACT.ceIssue = el => { const ev = $('#ceEv').value; if (!ev) { toast('Pilih event.', 'bad'); return; } const done = busy(el, 'Menerbitkan…'); persist('cert.issue', { eventId: ev, jenis: $('#ceJ').value, semuaPeringkat: !!($('#ceLain') && $('#ceLain').checked) }, { ok: r => { done(); toast(r.message, 'ok'); reloadAdmin().then(() => mount('a-sert', true)); }, rollback: done }); };
 function sertData(s) { const p = S.a.Peserta.find(x => x.ID === s.PesertaID) || {}, e = S.a.Event.find(x => x.ID === s.EventID) || {}, k = S.a.Kategori.find(x => x.ID === s.KategoriID) || {}, ec = evCabor(e), cb = (S.a.Cabor || []).find(c => c.ID === (k.CaborID || (petugasJenis(s.Jenis) ? (ec.length === 1 ? ec[0] : '') : ec[0]))) || {}; return { no: s.NoSertifikat, kode: s.Kode, jenis: s.Jenis, peran: s.Peran || '', nama: s.NamaCetak || p.Nama || s.PesertaID, instansi: s.InstansiCetak || p.SekolahNama || '', event: e.Nama || '', tempat: e.Lokasi || '', tanggal: e.TglMulai, tanggalAkhir: e.TglSelesai, nomor: k.Nama ? nomorNama(k) + (k.Grup ? ' — ' + k.Grup : '') : '', cabor: cb.Nama || '', peringkat: s.Peringkat, terbit: s.Terbit, ttdNama: set('ttd_nama'), ttdJabatan: set('ttd_jabatan') || 'Ketua Panitia', ttdKota: set('ttd_kota') || 'Jakarta', situs: set('nama_situs') || SITE, evId: s.EventID, tpl: sertTplLokal(s.EventID, s.Jenis), logos: logoIds('sertifikat', s.EventID) }; }
 ACT.cePdf = async el => { const s = (S.a.Sertifikat || []).find(x => x.ID === el.dataset.id); if (!s) return; const d = busy(el, '…'); try { saveBlob(await sertPdf(sertData(s)), s.NoSertifikat + '.pdf'); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
@@ -3832,7 +3839,7 @@ function sertTplLokal(evId, jenis) { const t = jsonSet('sert_tpl', {}), cari = p
 function tplTeks(k, f, g) {
   const pres = g.jenis === 'prestasi', stf = petugasJenis(g.jenis) ? PETUGAS[g.jenis] : '', isi = { nama: String(g.nama || '').toUpperCase(), juara: g.peringkat || '', nomor: g.nomor || '', cabor: g.cabor || '', instansi: g.instansi || '', event: g.event || '', tempat: g.tempat || '', tanggal: frange(g.tanggal, g.tanggalAkhir), no: g.no || '', kota: g.ttdKota || '', terbit: fdate(g.terbit), peran: g.peran || '', jenis: stf };
   if (f.t) return f.t.replace(/\{(\w+)\}/g, (m, x) => isi[x] !== undefined ? isi[x] : m);
-  return { nama: isi.nama, predikat: stf ? 'sebagai ' + stf.toUpperCase() : pres ? 'sebagai JUARA ' + isi.juara : 'sebagai PESERTA', nomor: stf ? [isi.peran, isi.cabor].filter(Boolean).join(' • ') : pres ? [isi.nomor, isi.cabor].filter(Boolean).join(' • ') : isi.cabor ? 'cabang olahraga ' + isi.cabor : '', instansi: isi.instansi, event: isi.event, tanggal: [isi.tempat, isi.tanggal].filter(Boolean).join(', '), ttd: [isi.kota, isi.terbit].filter(Boolean).join(', '), no: 'No. ' + isi.no, judul: '' }[k] || '';
+  return { nama: isi.nama, predikat: stf ? 'sebagai ' + stf.toUpperCase() : pres ? 'sebagai ' + juaraLabel(isi.juara).toUpperCase() : 'sebagai PESERTA', nomor: stf ? [isi.peran, isi.cabor].filter(Boolean).join(' • ') : pres ? [isi.nomor, isi.cabor].filter(Boolean).join(' • ') : isi.cabor ? 'cabang olahraga ' + isi.cabor : '', instansi: isi.instansi, event: isi.event, tanggal: [isi.tempat, isi.tanggal].filter(Boolean).join(', '), ttd: [isi.kota, isi.terbit].filter(Boolean).join(', '), no: 'No. ' + isi.no, judul: '' }[k] || '';
 }
 function sertTplGambar(c, W, H, img, tata, g, lgs, sel) {
   c.drawImage(img, 0, 0, W, H);
@@ -4262,7 +4269,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.4.0';
+const FE_VER = '5.4.1';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -4751,6 +4758,8 @@ ACT.tySalin = el => {
  *       → periksa pencocokan nomor & atlet → Terapkan. Aman diulang: podium & skor nomor yang sama diganti, bukan digandakan.
  * Kolom berkas: No; Jenis; Nomor; Kontingen; Nama; Babak1; Final; NilaiAkhir; Keterangan; Peringkat (pemisah ; , atau Tab).
  * Medali hanya dari teks Keterangan "MEDALI EMAS/PERAK/PERUNGGU" — "PERINGKAT 3" tanpa medali tidak masuk klasemen medali.
+ * v5.4.1 (mode lengkap, default): SEMUA nama berperingkat masuk Hasil — juara 3 tanpa medali (bertanda) dan peringkat 4 dst. ikut dicatat; atlet yang belum ada dibuat
+ *   otomatis (data boleh belum lengkap); nama kembar memakai usulan. Setiap nama (termasuk anggota tim/pasangan) lalu bisa diberi e-sertifikat sesuai peringkatnya.
  */
 const IH_KOLOM = { no: ['no', 'nourut', 'nomorurut'], jenis: ['jenis', 'cabang'], nomor: ['nomor', 'namanomor', 'nomorpertandingan', 'kelas'], kontingen: ['kontingen', 'sekolah', 'asal', 'klub', 'sekolahklub'], nama: ['nama', 'namaatlet', 'atlet', 'namapeserta'], babak1: ['babak1', 'babak'], final: ['final'], akhir: ['nilaiakhir', 'akhir', 'nilai', 'total'], keterangan: ['keterangan', 'ket', 'medali'], peringkat: ['peringkat', 'rank', 'juara'] };
 const IH_MAKS = 2000;
@@ -4802,7 +4811,7 @@ function ihBaca(text) {
 ROUTES['a-imporhasil'] = {
   admin: true, roles: ['super', 'pengisi'], title: 'Impor Hasil Resmi',
   render(el) {
-    if (!S.ih) S.ih = { ev: (activeEvent() || {}).ID || '', rows: [], nomor: 0, fn: '', plan: null, pilih: { nomor: {}, atlet: {} }, auto: {}, buatBaru: false, fl: 'masalah', open: {}, hasil: null, err: '' };
+    if (!S.ih) S.ih = { ev: (activeEvent() || {}).ID || '', rows: [], nomor: 0, fn: '', plan: null, pilih: { nomor: {}, atlet: {} }, auto: {}, buatBaru: false, lengkap: true, fl: 'masalah', open: {}, hasil: null, err: '' };
     el.innerHTML = '<div class="adm-h"><div><h1>Impor hasil resmi</h1><div class="muted">Masukkan hasil &amp; medali resmi dari panitia (mis. SIMPERKEMI) sekaligus ke event: podium, peringkat, nilai, dan klasemen medali dihitung ulang otomatis.</div></div></div><div id="ihMain"></div>';
     ihMain();
   }
@@ -4822,27 +4831,28 @@ function ihLangkah1() {
     (s.err ? '<div class="box-soft" style="border-left:4px solid var(--danger);margin:8px 0">' + ic('exclamation-triangle') + ' ' + esc(s.err) + '</div>' : '') +
     (ada ? '<div style="margin:8px 0">' + '<span class="pill pill-ok">' + ic('file-earmark-check') + ' ' + esc(s.fn || 'Teks tempelan') + '</span> <span class="pill pill-gray">' + ada + ' baris • ' + s.nomor + ' nomor</span></div>' : '') +
     '<details style="margin:8px 0"><summary class="muted" style="cursor:pointer">Atau tempel teks hasil di sini</summary><textarea id="ihTxt" class="in" rows="5" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px" placeholder="No;Jenis;Nomor;Kontingen;Nama;Babak1;Final;NilaiAkhir;Keterangan;Peringkat"></textarea><button class="btn-sk btn-ghost btn-sm" style="margin-top:6px" data-act="ihTempel">' + ic('clipboard-check') + ' Baca teks</button></details>' +
-    '<label class="chk" style="margin:10px 0"><input type="checkbox" data-ch="ihBaru"' + (s.buatBaru ? ' checked' : '') + '><span><b>Buat atlet baru bila tidak ditemukan di event ini</b><br><small class="muted">Atlet baru otomatis terdaftar (disetujui) pada nomornya. Biarkan mati bila Anda ingin mencocokkan satu per satu.</small></span></label>' +
+    '<label class="chk" style="margin:10px 0"><input type="checkbox" data-ch="ihLengkap"' + (s.lengkap ? ' checked' : '') + '><span><b>Masukkan semua nama ke hasil resmi (disarankan)</b><br><small class="muted">Setiap nama di berkas jadi hasil resmi: juara 1–3, juara 3 tanpa medali, dan peringkat 4 dst. — termasuk tiap anggota tim/pasangan. Nama yang belum ada di data atlet dibuat otomatis (data boleh belum lengkap) dan nama kembar memakai usulan. Klasemen medali tetap hanya dari medali resmi.</small></span></label>' +
+    '<label class="chk" style="margin:0 0 10px"><input type="checkbox" data-ch="ihBaru"' + (s.buatBaru || s.lengkap ? ' checked' : '') + (s.lengkap ? ' disabled' : '') + '><span><b>Buat atlet baru bila tidak ditemukan di event ini</b><br><small class="muted">Atlet baru otomatis terdaftar (disetujui) pada nomornya. Otomatis aktif bila semua nama dimasukkan; matikan pilihan di atas bila ingin mencocokkan satu per satu.</small></span></label>' +
     '<div class="adm-actions"><button class="btn-sk btn-navy" data-act="ihPindai"' + (ada && s.ev ? '' : ' disabled') + '>' + ic('search') + ' Pindai (belum menulis apa pun)</button><button class="btn-sk btn-ghost" data-act="ihContoh">' + ic('download') + ' Unduh contoh format</button></div>' +
-    '<div class="box-soft" style="margin-top:12px"><b>Catatan penting</b><ul style="margin:6px 0 0;padding-left:20px"><li>Medali hanya diambil dari kolom Keterangan berbunyi <i>MEDALI EMAS / PERAK / PERUNGGU</i>. Baris “PERINGKAT n” tetap disimpan sebagai peringkat tetapi tidak dihitung sebagai medali.</li><li>Podium nomor yang sudah punya hasil <b>diganti</b> oleh hasil impor. Mengimpor berkas yang sama dua kali aman (tidak ada data ganda).</li><li>Nama atlet dicocokkan dengan atlet terdaftar di event; yang mirip ditandai agar Anda periksa.</li></ul></div></section>';
+    '<div class="box-soft" style="margin-top:12px"><b>Catatan penting</b><ul style="margin:6px 0 0;padding-left:20px"><li>Medali hanya diambil dari kolom Keterangan berbunyi <i>MEDALI EMAS / PERAK / PERUNGGU</i>. Baris “PERINGKAT n” tetap disimpan sebagai hasil (juara 3 tanpa medali ditandai) tetapi tidak dihitung sebagai medali.</li><li>Podium nomor yang sudah punya hasil <b>diganti</b> oleh hasil impor. Mengimpor berkas yang sama dua kali aman (tidak ada data ganda).</li><li>Nama atlet dicocokkan dengan atlet terdaftar di event; yang mirip ditandai agar Anda periksa.</li></ul></div></section>';
 }
 function ihAnggotaList(n) { const o = []; n.entri.forEach(e => e.anggota.forEach(a => o.push(a))); return o; }
 function ihPerlu(n) { return ihAnggotaList(n).filter(a => a.status === 'mirip' || a.status === 'ganda' || a.status === 'kosong').length; }
 function ihHitung() {
-  const r = { nomor: 0, entri: 0, ok: 0, mirip: 0, ganda: 0, kosong: 0, baru: 0, manual: 0, lewati: 0, nomorBaru: 0, nomorCocok: 0, medali: 0, hasil: 0, dilewati: 0 };
+  const r = { nomor: 0, entri: 0, ok: 0, mirip: 0, ganda: 0, kosong: 0, baru: 0, manual: 0, lewati: 0, nomorBaru: 0, nomorCocok: 0, medali: 0, tm: 0, lain: 0, hasil: 0, dilewati: 0, belum: 0 };
   S.ih.plan.nomor.forEach(n => {
     r.nomor++; if (n.cara === 'baru') r.nomorBaru++; else r.nomorCocok++;
     n.entri.forEach(e => {
       r.entri++; let siap = false;
-      e.anggota.forEach(a => { r[a.status] = (r[a.status] || 0) + 1; if (a.status === 'ok' || a.status === 'mirip' || a.status === 'manual' || a.status === 'baru') siap = true; });
-      if (siap) { r.hasil++; if (e.medali) r.medali++; } else r.dilewati++;
+      e.anggota.forEach(a => { r[a.status] = (r[a.status] || 0) + 1; if (a.status !== 'lewati' && (a.id || a.status === 'baru')) siap = true; else if (a.status !== 'lewati') r.belum++; });
+      if (siap) { r.hasil++; if (e.medali) r.medali++; else if (S.ih.lengkap && e.rank >= 1) { if (e.rank <= 3) r.tm++; else r.lain++; } } else r.dilewati++;
     });
   });
   return r;
 }
 function ihKpi() {
   const r = ihHitung(), k = (l, v, sub) => '<div class="kpi"><small>' + l + '</small><b>' + v + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
-  return '<div class="kpis" style="margin:0 0 14px">' + k('Nomor', r.nomor, r.nomorCocok + ' cocok • ' + r.nomorBaru + ' baru') + k('Entri hasil', r.entri, r.medali + ' bermedali') + k('Atlet cocok', r.ok + r.manual) + k('Perlu dicek', r.mirip + r.ganda + r.kosong) + k('Atlet baru', r.baru) + k('Dilewati', r.lewati) + '</div>';
+  return '<div class="kpis" style="margin:0 0 14px">' + k('Nomor', r.nomor, r.nomorCocok + ' cocok • ' + r.nomorBaru + ' baru') + k('Entri hasil', r.entri, r.medali + ' bermedali' + (S.ih.lengkap ? ' • ' + r.tm + ' tanpa medali • ' + r.lain + ' peringkat 4+' : '')) + k('Atlet cocok', r.ok + r.manual) + k('Perlu dicek', r.mirip + r.ganda + r.kosong) + k('Atlet baru', r.baru) + k('Dilewati', r.lewati) + '</div>';
 }
 function ihPlan() {
   const s = S.ih, p = s.plan, perlu = p.nomor.filter(n => ihPerlu(n) > 0), tampil = s.fl === 'semua' ? p.nomor : perlu;
@@ -4852,8 +4862,8 @@ function ihPlan() {
     '<div class="ih-bar" id="ihBar">' + ihBar() + '</div></section>';
 }
 function ihBar() {
-  const r = ihHitung(), lewat = r.ganda + r.kosong;
-  return '<div class="ih-bar-t"><b>Siap diterapkan:</b> ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali' + (r.nomorBaru ? ' • ' + r.nomorBaru + ' nomor baru' : '') + (r.baru ? ' • ' + r.baru + ' atlet baru' : '') + (lewat ? ' <span class="pill pill-bad">' + lewat + ' nama belum dipasangkan — akan dilewati</span>' : '') + '</div><button class="btn-sk btn-red" data-act="ihTerap">' + ic('check-lg') + ' Terapkan ke event</button>';
+  const r = ihHitung(), lewat = r.belum;
+  return '<div class="ih-bar-t"><b>Siap diterapkan:</b> ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali' + (S.ih.lengkap ? ' • ' + (r.tm + r.lain) + ' tanpa medali / peringkat 4+' : '') + (r.nomorBaru ? ' • ' + r.nomorBaru + ' nomor baru' : '') + (r.baru ? ' • ' + r.baru + ' atlet baru' : '') + (lewat ? ' <span class="pill pill-bad">' + lewat + ' nama belum dipasangkan — akan dilewati</span>' : '') + '</div><button class="btn-sk btn-red" data-act="ihTerap">' + ic('check-lg') + ' Terapkan ke event</button>';
 }
 function ihNomor(n) {
   const s = S.ih, open = !!s.open[n.no], pr = ihPerlu(n);
@@ -4867,12 +4877,12 @@ function ihNomorBody(n) {
     '<div class="tbl-scroll"><table class="t rt"><thead><tr><th>#</th><th>Kontingen</th><th>Atlet (dari berkas) &amp; pencocokan</th><th class="r">Nilai</th></tr></thead><tbody>' + n.entri.map(e => ihEntri(n, e)).join('') + '</tbody></table></div>';
 }
 function ihEntri(n, e) {
-  const md = e.medali ? '<span class="pill pill-' + IH_MD[e.medali][0] + '">' + IH_MD[e.medali][1] + '</span>' : '<span class="muted" style="font-size:12px">' + esc(e.ket || '') + '</span>';
+  const md = e.medali ? '<span class="pill pill-' + IH_MD[e.medali][0] + '">' + IH_MD[e.medali][1] + '</span>' : S.ih.lengkap && e.rank >= 1 ? '<span class="pill pill-gray">' + (e.rank <= 3 ? 'Juara ' + e.rank + ' • tanpa medali' : 'Peringkat ' + e.rank) + '</span>' : '<span class="muted" style="font-size:12px">' + esc(e.ket || '') + '</span>';
   const nilai = '<b class="tab-num">' + esc(e.akhir || '—') + '</b>' + (e.babak1 || (e.final && e.final !== e.akhir) ? '<div class="muted tab-num" style="font-size:12px">' + esc([e.babak1, e.final].filter(Boolean).join(' / ')) + '</div>' : '');
   return '<tr><td data-l="#"><b>' + (e.rank || '—') + '</b><div>' + md + '</div></td><td data-l="Kontingen">' + esc(e.kontingen) + '</td><td data-l="Atlet">' + e.anggota.map(a => ihAnggota(n, a)).join('') + '</td><td data-l="Nilai" class="r">' + nilai + '</td></tr>';
 }
 function ihAnggota(n, a) {
-  const st = IH_ST[a.status] || ['gray', a.status], ov = S.ih.pilih.atlet[a.key] || '';
+  const st = a.status === 'ganda' && a.id ? ['warn', 'Nama kembar — usulan dipakai'] : (IH_ST[a.status] || ['gray', a.status]), ov = S.ih.pilih.atlet[a.key] || '';
   const cur = a.id ? (a.kandidat.find(k => k.id === a.id) || { nama: a.id, sekolah: '' }) : null;
   const opts = [['', 'Otomatis']].concat(a.kandidat.map(k => [k.id, k.nama + ' — ' + (k.sekolah || '?') + ' (' + k.s + '%)']), [['-', 'Lewati (jangan masukkan)'], ['+', 'Buat atlet baru']]);
   return '<div class="ih-a"><div><span class="pill pill-' + st[0] + '">' + st[1] + '</span> <b>' + esc(a.polos) + '</b>' + (a.sabuk ? ' <small class="muted">(' + esc(a.sabuk) + ')</small>' : '') + (cur ? '<div class="muted" style="font-size:12px">→ ' + esc(cur.nama) + (cur.sekolah ? ' • ' + esc(cur.sekolah) : '') + '</div>' : '') + '</div>' +
@@ -4880,13 +4890,13 @@ function ihAnggota(n, a) {
 }
 function ihHasil() {
   const h = S.ih.hasil, k = (l, v) => '<div class="kpi"><small>' + l + '</small><b>' + v + '</b></div>';
-  return '<section class="card-sk" style="margin-bottom:16px;border-left:4px solid var(--ok-fg)"><h2 style="font-size:18px;margin:0 0 10px">' + ic('patch-check') + ' Hasil resmi sudah masuk ke sistem</h2><div class="kpis" style="margin:0 0 12px">' + k('Nomor', h.nomor) + k('Emas', h.medali[1]) + k('Perak', h.medali[2]) + k('Perunggu', h.medali[3]) + k('Hasil lengkap', h.hasilLengkap) + k('Atlet baru', h.atletBaru) + k('Nomor baru', h.nomorBaru) + '</div>' +
+  return '<section class="card-sk" style="margin-bottom:16px;border-left:4px solid var(--ok-fg)"><h2 style="font-size:18px;margin:0 0 10px">' + ic('patch-check') + ' Hasil resmi sudah masuk ke sistem</h2><div class="kpis" style="margin:0 0 12px">' + k('Nomor', h.nomor) + k('Emas', h.medali[1]) + k('Perak', h.medali[2]) + k('Perunggu', h.medali[3]) + k('Hasil lengkap', h.hasilLengkap) + (h.lengkap ? k('Tanpa medali', h.tanpaMedali) + k('Peringkat 4+', h.peringkatLain) : '') + k('Atlet baru', h.atletBaru) + k('Nomor baru', h.nomorBaru) + '</div>' +
     (h.peringatan && h.peringatan.length ? '<div class="box-soft"><b>Perlu perhatian (' + h.peringatan.length + (h.dilewati ? ' dari ' + h.dilewati + ' entri dilewati' : '') + ')</b><ul style="margin:6px 0 0;padding-left:20px">' + h.peringatan.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
-    '<p class="muted" style="margin:10px 0">Klasemen medali dan podium sudah dihitung ulang. Halaman publik ikut berubah dalam beberapa detik.</p><div class="adm-actions"><button class="btn-sk btn-navy" data-act="ihLihat">' + ic('trophy') + ' Lihat klasemen medali</button><button class="btn-sk btn-ghost" data-act="ihUlang">' + ic('arrow-repeat') + ' Pindai ulang</button></div></section>';
+    '<p class="muted" style="margin:10px 0">Klasemen medali dan podium sudah dihitung ulang. Halaman publik ikut berubah dalam beberapa detik.</p><div class="adm-actions"><button class="btn-sk btn-red" data-act="ihSert">' + ic('qr-code') + ' Terbitkan e-sertifikat semua nama</button><button class="btn-sk btn-navy" data-act="ihLihat">' + ic('trophy') + ' Lihat klasemen medali</button><button class="btn-sk btn-ghost" data-act="ihUlang">' + ic('arrow-repeat') + ' Pindai ulang</button></div></section>';
 }
 
 /* ── Aksi ── */
-function ihBody() { const s = S.ih; return { eventId: s.ev, rows: s.rows, pilih: s.pilih, opsi: { buatBaru: s.buatBaru } }; }
+function ihBody() { const s = S.ih; return { eventId: s.ev, rows: s.rows, pilih: s.pilih, opsi: { buatBaru: s.buatBaru || s.lengkap, lengkap: s.lengkap } }; }
 function ihTerima(r) {
   const s = S.ih; s.plan = r; s.auto = {};
   r.nomor.forEach(n => n.entri.forEach(e => e.anggota.forEach(a => { if (!s.pilih.atlet[a.key]) s.auto[a.key] = { status: a.status, id: a.id }; })));
@@ -4914,6 +4924,7 @@ INP.ihFile = el => {
 };
 ACT.ihTempel = () => { const t = $('#ihTxt'); if (!t || !t.value.trim()) { toast('Tempel teks hasil dulu.', 'bad'); return; } ihMuatTeks(t.value, ''); };
 INP.ihBaru = el => { const s = S.ih; s.buatBaru = el.checked; if (s.plan) ihPindai(); };
+INP.ihLengkap = el => { const s = S.ih; s.lengkap = el.checked; const b = $('[data-ch=ihBaru]'); if (b) { b.disabled = s.lengkap; b.checked = s.lengkap || s.buatBaru; } if (s.plan) ihPindai(); };
 ACT.ihPindai = el => ihPindai(el);
 ACT.ihUlang = el => ihPindai(el);
 ACT.ihFl = el => { S.ih.fl = el.dataset.v; const p = $('#ihPlan'); if (p) p.innerHTML = ihPlan(); };
@@ -4940,19 +4951,20 @@ INP.ihN = async el => {
   if (await ihPindai()) ihRefresh(no);
 };
 ACT.ihTerap = el => {
-  const s = S.ih, r = ihHitung(), lewat = r.ganda + r.kosong, ev = (evOpts().find(o => o[0] === s.ev) || [0, s.ev])[1];
-  confirmBox('Terapkan hasil resmi ke “' + ev + '”? ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali. Podium & skor pada nomor-nomor ini akan DIGANTI oleh hasil impor' + (r.nomorBaru ? '; ' + r.nomorBaru + ' nomor baru dibuat' : '') + (r.baru ? '; ' + r.baru + ' atlet baru dibuat' : '') + (lewat ? '; ' + lewat + ' nama belum dipasangkan dilewati' : '') + '. Aman diulang.', async () => {
+  const s = S.ih, r = ihHitung(), lewat = r.belum, ev = (evOpts().find(o => o[0] === s.ev) || [0, s.ev])[1];
+  confirmBox('Terapkan hasil resmi ke “' + ev + '”? ' + r.nomor + ' nomor • ' + r.hasil + ' entri hasil • ' + r.medali + ' bermedali' + (s.lengkap ? ' • ' + r.tm + ' juara 3 tanpa medali • ' + r.lain + ' peringkat 4+' : '') + '. Podium & skor pada nomor-nomor ini akan DIGANTI oleh hasil impor' + (r.nomorBaru ? '; ' + r.nomorBaru + ' nomor baru dibuat' : '') + (r.baru ? '; ' + r.baru + ' atlet baru dibuat' : '') + (lewat ? '; ' + lewat + ' nama belum dipasangkan dilewati' : '') + '. Aman diulang.', async () => {
     const d = busy(el, 'Menerapkan…');
     try {
       const x = await api('hasil.imporTerap', ihBody()); if (!x.success) throw new Error(x.message || 'Gagal menerapkan.');
       s.hasil = x.data; s.plan = null; s.auto = {}; s.open = {}; s.pilih = { nomor: {}, atlet: {} };
       try { await reloadAdmin(true); } catch (e) {}
-      toast('Hasil resmi diimpor: ' + x.data.nomor + ' nomor, ' + x.data.entriMedali + ' medali.', 'ok');
+      toast('Hasil resmi diimpor: ' + x.data.nomor + ' nomor, ' + x.data.entriMedali + ' medali' + (x.data.lengkap ? ', ' + (x.data.tanpaMedali + x.data.peringkatLain) + ' hasil lain (tanpa medali / peringkat 4+)' : '') + '.', 'ok');
       ihMain(); const rr = $('#ihRes'); if (rr) rr.scrollIntoView({ block: 'start', behavior: 'smooth' });
     } catch (e) { toast(e.message, 'bad'); } finally { d(); }
   }, 'Ya, terapkan', false);
 };
 ACT.ihLihat = () => navigateTo('klasemen', {});
+ACT.ihSert = () => { S.cert = S.cert || { files: [], jenis: 'prestasi' }; S.cert.ev = (S.ih && S.ih.ev) || S.cert.ev; S.dirty['a-sert'] = true; navigateTo('a-sert', {}); };
 ACT.ihContoh = () => {
   const csv = '﻿No;Jenis;Nomor;Kontingen;Nama;Babak1;Final;NilaiAkhir;Keterangan;Peringkat\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 01;Budi Santoso (6 KYU);;262;262;MEDALI EMAS (JUARA 1);1\r\n1;Embu;Embu Tandoku Putra Kyu 8 - Kyu 6 (Kelas 1 - 2 SD);SDN Contoh 02;Andi Pratama (7 KYU);;258;258;MEDALI PERAK (JUARA 2);2\r\n2;Embu;Embu Berpasangan Kyu 6 - Kyu 5 (Kelas 3 - 4 SD);SDN Contoh 01;Sari Dewi / Rina Putri;;240;240;MEDALI EMAS (JUARA 1);1\r\n';
   saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'contoh-impor-hasil.csv');
@@ -4991,7 +5003,7 @@ function skBaris(s) {
   return '<tr' + (K.sel[s.ID] ? ' class="sk-on"' : '') + '><td data-l="" class="sk-c"><input type="checkbox" data-ch="skPick" data-id="' + esc(s.ID) + '"' + (K.sel[s.ID] ? ' checked' : '') + ' aria-label="Pilih sertifikat ' + esc(sertNamaTampil(s)) + '"></td>' +
     '<td data-l="Penerima"><b>' + esc(sertNamaTampil(s)) + '</b>' + (ubahNama ? ' <span class="pill pill-revisi" title="Nama di sertifikat berbeda dari data atlet (' + esc(p.Nama || '') + ')">ejaan diubah</span>' : '') + '<div class="muted" style="font-size:12px">' + esc(stf ? [s.Peran, s.InstansiCetak].filter(Boolean).join(' · ') : (s.InstansiCetak || p.SekolahNama || '')) + '</div></td>' +
     '<td data-l="Event">' + esc(ev.Nama || '') + '</td>' +
-    '<td data-l="Jenis">' + (stf ? '<span class="pill pill-ok">' + esc(PETUGAS[s.Jenis]) + '</span>' : s.Jenis === 'prestasi' ? '<span class="pill pill-gold">Prestasi' + (s.Peringkat ? ' · Juara ' + esc(s.Peringkat) : '') + '</span>' : '<span class="pill pill-gray">Partisipasi</span>') + ' <span class="pill ' + (dig ? 'pill-navy' : 'pill-up') + '">' + (dig ? 'Digital' : 'Berkas') + '</span></td>' +
+    '<td data-l="Jenis">' + (stf ? '<span class="pill pill-ok">' + esc(PETUGAS[s.Jenis]) + '</span>' : s.Jenis === 'prestasi' ? '<span class="pill pill-gold">Prestasi' + (s.Peringkat ? ' · ' + esc(juaraLabel(s.Peringkat)) : '') + '</span>' : '<span class="pill pill-gray">Partisipasi</span>') + ' <span class="pill ' + (dig ? 'pill-navy' : 'pill-up') + '">' + (dig ? 'Digital' : 'Berkas') + '</span></td>' +
     '<td data-l="No." class="tab-num">' + esc(s.NoSertifikat) + (rev ? ' <span class="pill pill-revisi" title="Terakhir diubah ' + esc(String(s.Diubah || '').slice(0, 16)) + '">Rev. ' + rev + '</span>' : '') + '</td>' +
     '<td data-l="Terbit">' + esc(fdate(s.Terbit)) + '</td>' +
     '<td data-l="" class="r sk-act">' + (dig ? '<button class="btn-sk btn-ghost btn-sm" data-act="cePdf" data-id="' + esc(s.ID) + '" aria-label="Unduh PDF ' + esc(sertNamaTampil(s)) + '">' + ic('file-earmark-pdf') + ' PDF</button> ' : '') +
@@ -5086,7 +5098,7 @@ ACT.skEdit = el => {
     f('skTerbit', 'Tanggal terbit', '<input id="skTerbit" class="in" type="date" value="' + esc(String(s.Terbit || '').slice(0, 10)) + '">') +
     '</div>' +
     (dig && !stf ? '<div id="skPrKat" class="grid g2" style="margin-top:0;' + (pr ? '' : 'display:none') + '">' +
-      f('skPr', 'Peringkat', '<select id="skPr" class="in">' + selOpts([['1', 'Juara 1'], ['2', 'Juara 2'], ['3', 'Juara 3']], s.Peringkat || '', '— pilih —') + '</select>') +
+      f('skPr', 'Peringkat', '<select id="skPr" class="in">' + selOpts(Array.from({ length: 99 }, (_, i) => [String(i + 1), juaraLabel(i + 1)]), s.Peringkat || '', '— pilih —') + '</select>') +
       f('skKat', 'Nomor lomba', '<select id="skKat" class="in">' + selOpts(kats, s.KategoriID || '', '— pilih nomor —') + '</select>', 'Tombol "Terbitkan" menerbitkan sertifikat baru bila hasil resmi atlet di nomor semula belum punya sertifikat.') + '</div>' : '') +
     f('skNo', 'Nomor sertifikat', '<input id="skNo" class="in tab-num" maxlength="60" value="' + esc(s.NoSertifikat) + '">', 'Mengubah nomor membuat QR dan salinan cetak lama <b>tidak lagi sah</b>. Pakai huruf, angka, minus (-) atau garis bawah (_), tanpa spasi.') +
     (dig ? '' : f('skFile', 'Ganti berkas (opsional)', '<input id="skFile" class="in" type="file" accept="application/pdf,image/*">', 'Nama dan sekolah tertera di berkas. Untuk memperbaikinya, unggah berkas yang sudah benar. Berkas lama dibuang dari Drive.')) +
@@ -5258,7 +5270,7 @@ const JU_ST = { ok: ['pill-ok', 'Bersih'], warn: ['pill-warn', 'Periksa'], err: 
 const JU_KODE = {
   YATIM_ATLET: ['Atlet tidak ada di data', 'Hasil mengacu atlet yang sudah dihapus atau ID-nya salah. Tetapkan ulang podium nomor ini.'],
   YATIM_NOMOR: ['Hasil tanpa nomor yang cocok', 'Baris hasil mengacu nomor yang sudah dihapus atau milik event lain. Baris itu terhitung ke event yang tertulis padanya, bukan ke event ini.'],
-  PERINGKAT_ANEH: ['Peringkat di luar 1–3', 'Hanya Juara 1, 2, dan 3 yang membentuk podium dan medali. Peringkat lain tidak dihitung.'],
+  PERINGKAT_ANEH: ['Peringkat tidak wajar', 'Peringkat harus bilangan bulat. Juara 1–3 membentuk podium dan medali; peringkat 4 dst. dari hasil resmi dicatat sebagai hasil, bukan kesalahan.'],
   GANDA_PERINGKAT: ['Atlet di lebih dari satu peringkat', 'Satu atlet tidak mungkin juara dua kali di nomor yang sama. Periksa salah pilih atlet.'],
   PODIUM_BOLONG: ['Podium bolong', 'Ada peringkat bawah yang terisi padahal peringkat di atasnya kosong.'],
   BELUM_TERDAFTAR: ['Juara tanpa pendaftaran', 'Atlet ini tidak punya pendaftaran di nomor tersebut. Periksa apakah salah pilih atlet atau pendaftarannya belum diinput.'],
@@ -5399,7 +5411,7 @@ function juFlag(e) {
 function juPod(n, r) {
   const es = n.podium.filter(e => e.rank === r);
   if (!es.length) return '<span class="muted">—</span>';
-  return es.map(e => '<div class="ju-ent"><b>' + esc(e.nama) + '</b>' + (e.tim ? ' ' + juPill('pill-up', 'tim') : '') + '<div class="muted">' + esc([e.sekolah, e.dojo].filter(Boolean).join(' • ') || '—') + (e.nilai ? ' • nilai ' + esc(e.nilai) : '') + '</div>' + juFlag(e) + '</div>').join('');
+  return es.map(e => '<div class="ju-ent"><b>' + esc(e.nama) + '</b>' + (e.tim ? ' ' + juPill('pill-up', 'tim') : '') + (e.tm ? ' ' + juPill('pill-gray', 'tanpa medali') : '') + '<div class="muted">' + esc([e.sekolah, e.dojo].filter(Boolean).join(' • ') || '—') + (e.nilai ? ' • nilai ' + esc(e.nilai) : '') + '</div>' + juFlag(e) + '</div>').join('');
 }
 function juCekSel(n) {
   if (!n.podium.length) return '<span class="muted">—</span>';
@@ -5417,7 +5429,7 @@ function juDetail(n) {
 function juBaris(n) {
   const s = S.ju, st = JU_ST[n.status] || JU_ST.kosong, ada = n.podium.length > 0, buka = !!s.open[n.id], tm = n.err + n.warn;
   return '<tr data-who="' + esc(n.nama) + '"><td data-l="">' + (ada ? '<input type="checkbox" data-ch="juPil" data-id="' + esc(n.id) + '"' + (s.pilih[n.id] ? ' checked' : '') + ' aria-label="Pilih ' + esc(n.nama) + '">' : '') + '</td>' +
-    '<td data-l="Nomor"><div style="text-align:left">' + cabPill((IX.cab || {})[n.caborId]) + '<div><b>' + esc(n.nama) + '</b></div><div class="muted" style="font-size:12px">' + (n.grup ? esc(n.grup) + ' • ' : '') + n.peserta + ' peserta' + (n.entri !== n.peserta ? ' / ' + n.entri + ' tim' : '') + '</div></div></td>' +
+    '<td data-l="Nomor"><div style="text-align:left">' + cabPill((IX.cab || {})[n.caborId]) + '<div><b>' + esc(n.nama) + '</b></div><div class="muted" style="font-size:12px">' + (n.grup ? esc(n.grup) + ' • ' : '') + n.peserta + ' peserta' + (n.entri !== n.peserta ? ' / ' + n.entri + ' tim' : '') + '</div>' + ((n.lain || []).length ? '<div class="muted" style="font-size:12px" title="' + esc(n.lain.map(x => x.rank + '. ' + x.nama).join('\n')) + '">+ ' + n.lain.length + ' peringkat ' + n.lain[0].rank + '–' + n.lain[n.lain.length - 1].rank + '</div>' : '') + '</div></td>' +
     [1, 2, 3].map(r => '<td data-l="Juara ' + r + '"><div class="ju-pod">' + juPod(n, r) + '</div></td>').join('') +
     '<td data-l="Status"><div class="ju-cell">' + juPill(st[0], st[1]) + (tm ? '<div style="margin-top:4px"><button class="link" data-act="juBuka" data-id="' + esc(n.id) + '" aria-expanded="' + buka + '">' + ic(buka ? 'chevron-up' : 'chevron-down') + ' ' + (n.err ? n.err + ' perbaiki' : '') + (n.err && n.warn ? ', ' : '') + (n.warn ? n.warn + ' periksa' : '') + '</button></div>' : (ada ? '<div style="margin-top:4px"><button class="link" data-act="juBuka" data-id="' + esc(n.id) + '" aria-expanded="' + buka + '">' + ic(buka ? 'chevron-up' : 'chevron-down') + ' rincian</button></div>' : '')) + '</div></td>' +
     '<td data-l="Kroscek"><div class="ju-cell">' + juCekSel(n) + '</div></td></tr>' + (buka ? juDetail(n) : '');
@@ -5536,11 +5548,14 @@ ACT.juKeRekap = () => { S.ju.tab = 'rekap'; juRender(); };
 const juKode = () => String((S.ju.d.event || {}).Kode || (S.ju.d.event || {}).ID || 'event').toLowerCase();
 function juBarisFlat() {
   const rows = [];
-  S.ju.d.nomor.forEach(n => n.podium.forEach(e => e.anggota.forEach(a => rows.push({
-    Cabor: n.cabor, Kode: n.kode, Nomor: n.nama, Peringkat: e.rank, 'Nama atlet': a.nama, JK: a.jk || '', Sekolah: a.sekolah || '', Dojo: a.dojo || '', Tim: e.tim ? 'ya' : '',
-    Nilai: e.nilai || '', Pendaftaran: a.hilang ? 'Atlet tidak ada' : juRegT(a.reg), Sertifikat: a.hilang ? '' : juSertT(a.sert), 'Status nomor': (JU_ST[n.status] || JU_ST.kosong)[1],
-    'Dikroscek oleh': n.cek ? n.cek.oleh : '', 'Waktu kroscek': n.cek ? n.cek.waktu : '', 'Catatan kroscek': n.cek ? n.cek.catatan : '', 'Podium berubah': n.cek && n.cek.berubah ? 'ya' : ''
-  }))));
+  S.ju.d.nomor.forEach(n => {
+    n.podium.forEach(e => e.anggota.forEach(a => rows.push({
+      Cabor: n.cabor, Kode: n.kode, Nomor: n.nama, Peringkat: e.rank, 'Nama atlet': a.nama, JK: a.jk || '', Sekolah: a.sekolah || '', Dojo: a.dojo || '', Tim: e.tim ? 'ya' : '',
+      Nilai: e.nilai || '', Medali: e.tm ? 'tidak (juara 3 tanpa medali)' : 'ya', Pendaftaran: a.hilang ? 'Atlet tidak ada' : juRegT(a.reg), Sertifikat: a.hilang ? '' : juSertT(a.sert), 'Status nomor': (JU_ST[n.status] || JU_ST.kosong)[1],
+      'Dikroscek oleh': n.cek ? n.cek.oleh : '', 'Waktu kroscek': n.cek ? n.cek.waktu : '', 'Catatan kroscek': n.cek ? n.cek.catatan : '', 'Podium berubah': n.cek && n.cek.berubah ? 'ya' : ''
+    })));
+    (n.lain || []).forEach(e => rows.push({ Cabor: n.cabor, Kode: n.kode, Nomor: n.nama, Peringkat: e.rank, 'Nama atlet': e.nama, Sekolah: e.sekolah || '', Tim: e.tim ? 'ya' : '', Nilai: e.nilai || '', Medali: 'tidak (peringkat 4 dst.)', 'Status nomor': (JU_ST[n.status] || JU_ST.kosong)[1] }));
+  });
   return rows;
 }
 ACT.juXls = async el => {

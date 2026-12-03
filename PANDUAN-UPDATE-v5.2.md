@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.4.0 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.4.1 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -24,6 +24,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 13 | **Sertifikat Petugas** (v5.3.8) — sertifikat untuk **panitia, wasit, juri, dan tim medis**: terbit sekaligus dari **ID Card** atau dari **daftar nama yang ditempel** (langsung dari Excel), ber-QR, bisa diubah/dihapus dan diunduh sebagai **satu PDF gabungan siap cetak** | **E-Sertifikat** → kartu **Sertifikat panitia, wasit, juri & tim medis** — Super Admin & Operator Skor; desain sendiri lewat **Template Sertifikat** (Super Admin) |
 | 14 | **Rekap & Daftar Juara** (v5.3.9) — daftar juara per nomor, **rekap medali** (sekolah, dojo, atlet, cabor), dan **temuan kroscek** (juara tanpa pendaftaran, podium bolong, skor tidak sama dengan podium, klasemen usang, dst.) lengkap dengan tanda **sudah dikroscek**, cetak, dan Excel | **Rekap & Daftar Juara** — Super Admin, Operator Skor & Verifikator Berkas |
 | 15 | **Cek Peserta** (v5.4.0) — **daftar nama peserta**, **total peserta** (disetujui, menunggu, putra/putri, sekolah, dojo, nomor), **rekap** per sekolah/dojo/kontingen/nomor/cabor/wilayah/tingkat, dan **edit data peserta** dengan validasi serta pratinjau dampak (nomor, tim, ID card, sertifikat, medali) sebelum disimpan | **Cek Peserta** — Super Admin, Operator Skor & Verifikator Berkas |
+| 16 | **Hasil resmi lengkap & e-sertifikat semua nama** (v5.4.1) — **setiap nama** di hasil resmi (juara 1–3, juara 3 tanpa medali, peringkat 4 dst., termasuk tiap anggota tim/pasangan) menjadi hasil di web dan bisa diberi **e-sertifikat sesuai peringkatnya**, termasuk nomor yang belum terdaftar; **klasemen medali tidak berubah** | **Impor Hasil Resmi** (kotak *Masukkan semua nama*) lalu **E-Sertifikat** → *Terbitkan* — Super Admin & Operator Skor |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -1095,3 +1096,62 @@ Tombol **Cetak** menghasilkan lembar berisi ringkasan angka dan tabel dari tab y
 | Peringatan "Tidak memenuhi syarat nomor …" | Perubahan membuat atlet di luar syarat nomor itu. Simpan bila data baru memang benar, lalu putuskan apakah pendaftarannya di nomor tersebut tetap diterima |
 | Medali masih di sekolah lama | Atlet itu belum punya hasil podium, jadi tidak ada medali yang berpindah. Bila punya podium, klasemen dihitung ulang otomatis saat disimpan — muat ulang halaman klasemen (Ctrl+Shift+R) |
 | Sertifikat cetak lama masih memuat nama lama | Yang tercetak tidak berubah otomatis → terbitkan ulang di **E-Sertifikat** |
+
+---
+
+## V. v5.4.1 — Hasil resmi lengkap: semua nama jadi hasil, semua nama bisa bersertifikat
+
+### 1. Untuk apa
+Sebelumnya **Impor Hasil Resmi** (v5.3.6) hanya memasukkan **peraih medali** sebagai hasil di web; peringkat 4 dan seterusnya hanya tersimpan sebagai skor, nama yang belum terdaftar dilewati, dan sertifikat prestasi hanya terbit untuk juara 1–3. Mulai v5.4.1 **setiap nama di berkas hasil resmi** menjadi hasil di web — **walau data atletnya belum lengkap** — dan setiap nama dapat diberi **e-sertifikat sesuai peringkatnya masing-masing**. Anggota tim atau pasangan (Embu Beregu, Embu Berpasangan, Tandoku Beregu) dihitung **satu nama satu baris hasil dan satu sertifikat**.
+
+### 2. Bagaimana tiap jenis nama diperlakukan
+| Di berkas resmi | Menjadi di web | Sertifikat | Klasemen medali |
+|-----------------|----------------|-----------|-----------------|
+| **Medali emas / perak / perunggu** (juara 1–3) | Podium nomor itu | *Juara 1 / 2 / 3* | **Dihitung** |
+| **"PERINGKAT 3" tanpa medali** | Juara 3, ditandai **tanpa medali** (🏅 di halaman nomor; pil *tanpa medali* di Rekap Juara) | *Juara 3* | **Tidak dihitung** (sesuai berkas resmi) |
+| **Peringkat 4 dst.** | Daftar **Peringkat 4–N** di bawah podium (lipat-buka), dan di Rekap & Daftar Juara | *Peringkat N* | Tidak dihitung |
+| Nama **belum ada** di data atlet | Atlet dibuat otomatis (nama, jenis kelamin dari nomor, sekolah dari kolom kontingen, sabuk dari tanda *(6 KYU)*), **terdaftar & disetujui** di nomornya tanpa tagihan. Lengkapi NIK, NISN, tanggal lahir di **Cek Peserta** | Ikut | — |
+| **Nama kembar** (nama dan sekolah sama dengan dua atlet) | Atlet usulan sistem dipakai, ditandai di **Perlu perhatian**; periksa di **Cek Peserta** | Ikut | — |
+| **Nomor yang belum terdaftar** di sistem | Nomor dibuat otomatis (seperti sebelumnya) dan terisi hasilnya | Ikut | — |
+
+### 3. Cara memakai
+1. **Impor Hasil Resmi** → pilih **event** → unggah berkas hasil (`hasil-jbd26-simperkemi.csv` untuk Kejuaraan Shorinji Kempo Pelajar se-Jabodetabek 2026).
+2. Biarkan kotak **Masukkan semua nama ke hasil resmi (disarankan)** menyala (bawaan). Kotak *Buat atlet baru* ikut menyala dan terkunci. Klik **Pindai**.
+3. Ringkasan menampilkan, mis., *157 bermedali • 6 tanpa medali • 139 peringkat 4+*. Periksa nomor bertanda **Mirip** atau **Nama kembar** bila perlu, lalu **Terapkan ke event**.
+4. Hasil penerapan menampilkan **Emas / Perak / Perunggu** (harus sama dengan berkas resmi: **53 / 52 / 52**), **Tanpa medali**, **Peringkat 4+**, **Atlet baru**, dan **Nomor baru**.
+5. Klik **Terbitkan e-sertifikat semua nama** (atau buka **E-Sertifikat**) → pilih event → **Prestasi saja** (atau *Partisipasi + prestasi*) → pastikan **Termasuk peringkat 4 dst.** menyala → **Terbitkan**. Sertifikat yang sudah terbit **tidak digandakan**; yang belum, ditambahkan.
+
+**Memperbaiki impor yang sudah dilakukan dengan v5.3.6:** cukup **impor ulang berkas yang sama** dengan v5.4.1. Hasil nomor yang sama **diganti**, atlet yang sudah ada **dikenali** (tidak dobel), dan nama yang dulu terlewat ditambahkan.
+
+Pilihan lama tetap ada: **matikan** kotak *Masukkan semua nama* bila Anda ingin hanya memasukkan peraih medali dan mencocokkan nama satu per satu.
+
+### 4. Yang berubah di layar
+- **Halaman nomor (publik)**: podium memuat juara 1–3 (🏅 + *tanpa medali* untuk juara 3 tanpa medali) dan bagian lipat-buka **Peringkat 4–N (n peserta)**.
+- **Rekap & Daftar Juara**: pil **tanpa medali**, baris **+ n peringkat 4–N** di bawah nama nomor, kolom **Medali** (ya/tidak) di Excel, dan peringkat 4 dst. ikut terekspor. Temuan **Peringkat tidak wajar** kini hanya untuk peringkat yang bukan bilangan bulat; hasil resmi **tidak** lagi ditandai *tanpa pendaftaran* atau *data kurang* (sah menurut berkas resmi).
+- **Kelola Sertifikat**: peringkat boleh **1–99** (label *Juara 1–3*, lalu *Peringkat 4, 5, …*). Teks bawaan sertifikat menjadi **"sebagai JUARA 1"** atau **"sebagai PERINGKAT 4"**; pada **Template**, `{juara}` tetap berisi angkanya saja, sehingga Anda dapat menulis istilah sendiri (mis. *Juara Harapan {juara}*).
+- **Tetapkan podium** (manual) tidak menghapus **peringkat 4 dst.** dan tidak mengubah juara 3 tanpa medali menjadi bermedali.
+
+### 5. Hal yang perlu diketahui
+- **Tidak ada kolom, sheet, atau tabel baru** dan **tidak ada langkah SQL**. Penanda *tanpa medali* disimpan di kolom **Catatan** sheet Hasil (`SIMPERKEMI:TM`).
+- **Klasemen medali tetap resmi**: hanya medali emas, perak, dan perunggu yang tertulis di berkas. Juara 3 tanpa medali dan peringkat 4 dst. **tidak** menambah medali sekolah, dojo, atau atlet.
+- Atlet yang dibuat otomatis **belum punya NIK, NISN, tanggal lahir, dan berkas**. Hasilnya sah, tetapi **periksa ejaan nama dan sekolah** di **Cek Peserta** sebelum mencetak sertifikat; sertifikat digital mengikuti data atlet saat dibuka.
+- Istilah **"Peringkat N"** untuk posisi 4 dst. adalah pilihan tampilan, bukan aturan resmi PERKEMI. Bila panitia memakai istilah lain, ubah lewat **Template** sertifikat.
+- Impor tidak membuat tagihan atau pembayaran untuk atlet baru (biaya `0`).
+
+### 6. Cara update dari 5.4.0
+1. **Supabase**: tidak perlu menjalankan SQL.
+2. **Apps Script**: ganti isi **`Kode.gs`**, **`Cabor.gs`**, **`Fitur52.gs`**, dan **`Rest.gs`** (folder `update-backend`).
+3. **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.4.1"`. (Tidak perlu menjalankan `setupAppEnvironment`.)
+4. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**.
+5. Uji: **Impor Hasil Resmi** → event → unggah CSV → **Pindai** (harus muncul *53 nomor*, *302 entri*, *157 bermedali • 6 tanpa medali • 139 peringkat 4+*) → **Terapkan** → medali **53 / 52 / 52**. Lalu **E-Sertifikat** → **Terbitkan** (prestasi) → jumlah sertifikat sama dengan jumlah nama di hasil (**358** untuk berkas Jabodetabek 2026).
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Kotak "Masukkan semua nama…" tidak ada | Frontend belum diperbarui → langkah 4, lalu Ctrl+Shift+R |
+| Hasil hanya memuat peraih medali (peringkat 4 tidak tampil) | Impor dilakukan dengan versi lama atau kotak *Masukkan semua nama* mati → **impor ulang** berkas yang sama dengan v5.4.1 |
+| Spanduk "Backend Apps Script masih v5.4.0" | Berkas `.gs` sudah diganti tetapi **Versi baru** belum diterapkan → langkah 3 |
+| "Peringkat harus bilangan bulat 1–99" saat mengubah sertifikat | Isi peringkat dengan angka 1–99 |
+| Sertifikat peringkat 4 dst. tidak terbit | Kotak **Termasuk peringkat 4 dst.** di E-Sertifikat dimatikan → nyalakan lalu **Terbitkan** lagi |
+| Muncul peringatan "nama kembar di data atlet — dipilih otomatis" | Ada dua atlet dengan nama dan sekolah sama; sistem memakai salah satunya. Buka **Cek Peserta**, cari nama itu, dan gabungkan/perbaiki data ganda |
+| Klasemen medali tidak sama dengan berkas resmi | Seharusnya sama (53 / 52 / 52). Periksa **Rekap & Daftar Juara** → temuan *Klasemen medali tidak sinkron*; Super Admin dapat menekan **Hitung ulang klasemen medali**, lalu muat ulang halaman klasemen (Ctrl+Shift+R) |
+| Sertifikat Juara 3 muncul untuk nomor tanpa medali perunggu | Benar: juara 3 tanpa medali tetap juara 3 dan bersertifikat; ia hanya tidak dihitung di klasemen medali |
