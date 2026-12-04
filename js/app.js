@@ -558,9 +558,9 @@ ACT.cfCari = async el => {
   if (!q.nama.trim() || !q.kta.trim() || !q.tglLahir) { toast('Lengkapi nama, No. KTA/ID, dan tanggal lahir.', 'bad'); return; }
   const done = busy(el, 'Mencari…'); S.cfQ = q;
   try {
-    const r = await call('findCertificates', q), box = $('#cfRes');
+    const r = await call('findCertificates', q), box = $('#cfRes'); S.cfList = r.success ? r.data.list : []; S.cfNama = r.success ? r.data.nama : '';
     if (!r.success) { box.innerHTML = '<div class="card-sk" style="border-left:3px solid var(--red)">' + esc(r.message) + '</div>'; return; }
-    box.innerHTML = r.data.list.length ? '<div class="pill pill-ok" style="margin-bottom:12px">' + ic('patch-check') + ' ' + r.data.list.length + ' sertifikat ditemukan — ' + esc(r.data.nama) + '</div><div class="grid g2">' + r.data.list.map(s => '<div class="card-sk edge-' + (s.jenis === 'prestasi' ? 'red' : 'navy') + '"><span class="pill ' + (s.jenis === 'prestasi' ? 'pill-gold' : 'pill-gray') + '">' + esc(s.jenis) + '</span><h3 style="margin-top:8px">' + esc(s.event) + '</h3><div class="muted" style="font-size:12px">No. ' + esc(s.no) + ' • Terbit ' + esc(fdate(s.terbit)) + '</div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn-sk btn-navy btn-sm" data-act="cfLihat" data-id="' + esc(s.id) + '">' + ic('eye') + ' Pratinjau</button><button class="btn-sk btn-red btn-sm" data-act="cfUnduh" data-id="' + esc(s.id) + '">' + ic('download') + ' Unduh</button></div></div>').join('') + '</div>' : empty('award', 'Data cocok, namun belum ada sertifikat terbit untuk Anda.');
+    box.innerHTML = r.data.list.length ? '<div class="pill pill-ok" style="margin-bottom:12px">' + ic('patch-check') + ' ' + r.data.list.length + ' sertifikat ditemukan — ' + esc(r.data.nama) + '</div>' + (r.data.list.length > 1 ? '<div style="margin-bottom:12px"><button class="btn-sk btn-navy btn-sm" data-act="cfZip">' + ic('file-earmark-zip') + ' Unduh semua (ZIP)</button> <span class="muted" style="font-size:12px">Satu PDF per sertifikat, diberi nama atlet dan nomor lomba.</span></div>' : '') + '<div class="grid g2">' + r.data.list.map(s => '<div class="card-sk edge-' + (s.jenis === 'prestasi' ? 'red' : 'navy') + '"><span class="pill ' + (s.jenis === 'prestasi' ? 'pill-gold' : 'pill-gray') + '">' + esc(s.jenis) + '</span><h3 style="margin-top:8px">' + esc(s.event) + '</h3><div class="muted" style="font-size:12px">No. ' + esc(s.no) + ' • Terbit ' + esc(fdate(s.terbit)) + '</div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn-sk btn-navy btn-sm" data-act="cfLihat" data-id="' + esc(s.id) + '">' + ic('eye') + ' Pratinjau</button><button class="btn-sk btn-red btn-sm" data-act="cfUnduh" data-id="' + esc(s.id) + '">' + ic('download') + ' Unduh</button></div></div>').join('') + '</div>' : empty('award', 'Data cocok, namun belum ada sertifikat terbit untuk Anda.');
   } catch (e) { toast(e.message, 'bad'); } finally { done(); }
 };
 async function cfFile(id, btn) { const done = busy(btn, 'Mengambil…'); try { const r = await call('getCertificateFile', id, S.cfQ); if (!r.success) { toast(r.message, 'bad'); return null; } if (r.data.gen) { const b = await sertPdf(r.data.gen); return { blob: b, name: r.data.gen.no + '.pdf', mime: 'application/pdf' }; } return { blob: b64blob(r.data.b64, r.data.mime), name: r.data.name, mime: r.data.mime }; } catch (e) { toast(e.message, 'bad'); return null; } finally { done(); } }
@@ -4296,7 +4296,7 @@ ACT.ubTolakGo = el => { const c = $('#ubCat').value.trim(); if (!c) { toast('Tul
 ACT.ubFile = async el => { const d = busy(el, '…'); try { const r = await api('file.get', { fileId: el.dataset.f }); if (!r.success) { toast(r.message, 'bad'); return; } const u = URL.createObjectURL(b64blob(r.data.b64, r.data.mime)); modal('Berkas diajukan', r.data.mime === 'application/pdf' ? '<iframe title="Berkas" style="width:100%;height:68vh;border:0" src="' + u + '"></iframe>' : '<img alt="Berkas" style="max-width:100%" src="' + u + '">', { lg: true, noFocus: true, onClose: () => URL.revokeObjectURL(u) }); } catch (x) { toast(x.message, 'bad'); } finally { d(); } };
 
 /* ══ v5.2.2 PENANDA VERSI — tampilan lama (cache) vs server baru ══ */
-const FE_VER = '5.4.2';
+const FE_VER = '5.4.3';
 const verAngka = v => String(v || '0').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
 let _verDicek = '';
 function cekVersi(sv) {
@@ -5015,7 +5015,7 @@ function skRows() {
 }
 function sertKelolaRender() {
   const box = $('#sertKelola'); if (!box) return; const K = S.sk;
-  box.innerHTML = '<div class="sk-head"><h3>' + ic('award') + ' Sertifikat terbit <span id="skN" class="muted"></span></h3><div class="muted" style="font-size:13px">Ubah isi dengan tombol pensil, hapus satu per satu, centang beberapa lalu <b>Hapus terpilih</b>, atau <b>Hapus semua</b> (khusus Super Admin).</div></div>' +
+  box.innerHTML = '<div class="sk-head"><h3>' + ic('award') + ' Sertifikat terbit <span id="skN" class="muted"></span></h3><div class="muted" style="font-size:13px">Ubah isi dengan tombol pensil, hapus satu per satu, centang beberapa lalu <b>Hapus terpilih</b>, atau <b>Hapus semua</b> (khusus Super Admin). Untuk mengunduh banyak sekaligus, centang lalu pilih <b>Unduh ZIP terpilih</b> (satu PDF per sertifikat, diberi nama <i>Nama Penerima - Nomor Lomba</i>) atau <b>Unduh PDF terpilih</b> (satu PDF gabungan untuk dicetak).</div></div>' +
     '<div class="sk-filter"><div class="fld"><label for="skEv">Event</label><select id="skEv" class="in" data-ch="skF" data-k="ev">' + selOpts(evOpts(), K.ev, 'Semua event') + '</select></div>' +
     '<div class="fld"><label for="skJ">Jenis</label><select id="skJ" class="in" data-ch="skF" data-k="jenis">' + selOpts(SK_JENIS, K.jenis, 'Semua jenis') + '</select></div>' +
     '<div class="fld"><label for="skT">Bentuk</label><select id="skT" class="in" data-ch="skF" data-k="tipe">' + selOpts([['digital', 'Digital (ber-QR)'], ['berkas', 'Berkas unggahan']], K.tipe, 'Semua bentuk') + '</select></div>' +
@@ -5052,6 +5052,7 @@ function skBulk() {
   bar.innerHTML = '<label class="chk"><input type="checkbox" data-ch="skAll"' + (semua ? ' checked' : '') + (rows.length ? '' : ' disabled') + '><span>Pilih semua hasil (' + rows.length + ')</span></label>' +
     '<span class="sk-sel">' + (n ? n + ' dipilih' : 'Belum ada yang dicentang') + '</span>' +
     '<button class="btn-sk btn-ghost btn-sm" data-act="skPdfPilih"' + (nDig ? '' : ' disabled') + ' title="Satu berkas PDF berisi semua sertifikat digital yang dicentang, siap dicetak">' + ic('file-earmark-pdf') + ' Unduh PDF terpilih' + (nDig ? ' (' + nDig + ')' : '') + '</button>' +
+    '<button class="btn-sk btn-ghost btn-sm" data-act="skZipPilih"' + (nDig ? '' : ' disabled') + ' title="Satu berkas ZIP berisi satu PDF per sertifikat digital yang dicentang. Nama berkas: Nama Penerima - Nomor Lomba.pdf">' + ic('file-earmark-zip') + ' Unduh ZIP terpilih' + (nDig ? ' (' + nDig + ')' : '') + '</button>' +
     '<button class="btn-sk btn-danger btn-sm" data-act="skHapusPilih"' + (n ? '' : ' disabled') + '>' + ic('trash3') + ' Hapus terpilih' + (n ? ' (' + n + ')' : '') + '</button>' +
     (S.me.role === 'super' ? '<button class="btn-sk btn-ghost btn-sm sk-bahaya" data-act="skHapusSemua">' + ic('exclamation-triangle') + ' Hapus semua…</button>' : '');
 }
@@ -5184,6 +5185,92 @@ ACT.skPdfPilih = async el => {
     }
     toast(pilih.length + ' sertifikat digabung menjadi ' + bagian + ' berkas PDF.' + (bagian > 1 ? ' Bila browser meminta, izinkan unduhan berganda.' : ''), 'ok');
   } catch (x) { toast(x.message || 'Gagal menyusun PDF.', 'bad'); } finally { done(); }
+};
+/* ══ v5.4.3 — UNDUH ZIP SERTIFIKAT ══
+ * Satu berkas PDF per sertifikat, dikemas dalam ZIP. Nama berkas: "Nama Penerima - Nomor Lomba.pdf"
+ * (petugas: "Nama - Peran"; partisipasi tanpa nomor: "Nama - Peserta"). Nama kembar diberi (2), (3), … agar tidak saling menimpa.
+ * ZIP dibuat di browser tanpa pustaka luar (tanpa kompresi, karena PDF sudah terkompresi), sehingga tidak memakai kuota server.
+ */
+const SK_ZIP_BAGIAN = 60;   // sertifikat per berkas ZIP; lebih banyak dari ini dipecah agar memori browser aman
+const CRC_TAB = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TAB[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+/** Penulis ZIP sederhana (metode simpan, nama berkas UTF-8). berkas = [{ name, bytes: Uint8Array }] → Blob ZIP. */
+function zipBuat(berkas, waktu) {
+  if (!berkas.length || berkas.length > 65535) throw new Error('Jumlah berkas ZIP tidak valid.');
+  const te = new TextEncoder(), d = waktu || new Date(), dt = ((Math.max(d.getFullYear(), 1980) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const isi = [], dir = []; let off = 0, dirLen = 0;
+  berkas.forEach(f => {
+    const nm = te.encode(f.name), crc = crc32(f.bytes), n = f.bytes.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, tm, true); h.setUint16(12, dt, true);
+    h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, tm, true); c.setUint16(14, dt, true);
+    c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, nm.length, true); c.setUint16(30, 0, true); c.setUint16(32, 0, true); c.setUint16(34, 0, true); c.setUint16(36, 0, true); c.setUint32(38, 0, true); c.setUint32(42, off, true);
+    isi.push(h, nm, f.bytes); dir.push(c, nm); off += 30 + nm.length + n; dirLen += 46 + nm.length;
+  });
+  if (off + dirLen > 0xFFFFFFF0) throw new Error('Berkas ZIP terlalu besar. Pilih lebih sedikit sertifikat.');
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(4, 0, true); e.setUint16(6, 0, true); e.setUint16(8, berkas.length, true); e.setUint16(10, berkas.length, true); e.setUint32(12, dirLen, true); e.setUint32(16, off, true); e.setUint16(20, 0, true);
+  return new Blob(isi.concat(dir, [e]), { type: 'application/zip' });
+}
+/** Bersihkan teks menjadi bagian nama berkas yang aman di Windows, macOS, dan Android. */
+const berkasAman = (t, maks) => String(t == null ? '' : t).normalize('NFC').replace(/\s[—–]\s/g, ' - ').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+/, '').slice(0, maks || 100).replace(/[\s.]+$/, '');
+/** Nama berkas sertifikat tanpa ekstensi: "Nama Penerima - Nomor Lomba". */
+function sertNamaBerkas(g) {
+  const nama = berkasAman(g.nama, 70) || 'Tanpa nama', stf = petugasJenis(g.jenis);
+  const lomba = berkasAman(stf ? (g.peran || PETUGAS[g.jenis]) : (g.nomor || (g.jenis === 'prestasi' ? 'Prestasi' : 'Peserta')), 110) || 'Sertifikat';
+  return nama + ' - ' + lomba;
+}
+/** Nama berkas unik (huruf besar/kecil dianggap sama): bila sudah terpakai ditambah (2), (3), … */
+function namaBerkasUnik(dasar, dipakai, ekstensi) {
+  const ext = ekstensi || 'pdf'; let n = dasar, i = 1;
+  while (dipakai[(n + '.' + ext).toLowerCase()]) { i++; n = dasar + ' (' + i + ')'; }
+  dipakai[(n + '.' + ext).toLowerCase()] = 1; return n + '.' + ext;
+}
+const jedaUnduh = () => new Promise(r => setTimeout(r, 800));
+ACT.skZipPilih = async el => {
+  const semua = (S.a.Sertifikat || []).filter(s => S.sk.sel[s.ID]), pilih = semua.filter(s => !s.FileID).sort((a, b) => String(a.NoSertifikat).localeCompare(String(b.NoSertifikat)));
+  if (!pilih.length) { toast('Centang sertifikat digital terlebih dahulu. Sertifikat berkas unggahan tidak ikut dimasukkan ke ZIP.', 'bad'); return; }
+  const done = busy(el, 'Menyusun ZIP…'), bagian = Math.ceil(pilih.length / SK_ZIP_BAGIAN), sama = pilih.every(s => s.Jenis === pilih[0].Jenis), dipakai = {}, gagal = []; let ok = 0, nZip = 0, galat = '';
+  const evs = Array.from(new Set(pilih.map(s => s.EventID))), ev1 = evs.length === 1 ? IX.ev[evs[0]] : null, kodeEv = ev1 ? berkasAman(ev1.Kode || ev1.Nama, 40).replace(/\s+/g, '-') : '';
+  const label = sama ? (petugasJenis(pilih[0].Jenis) ? PETUGAS[pilih[0].Jenis] : pilih[0].Jenis === 'prestasi' ? 'Prestasi' : 'Partisipasi').replace(/\s+/g, '-') : 'terpilih';
+  const nama = 'Sertifikat' + (kodeEv ? '_' + kodeEv : '') + '_' + label;
+  const prog = t => { el.innerHTML = '<span class="skel" style="display:inline-block;width:16px;height:16px;border-radius:50%"></span> ' + esc(t); };
+  try {
+    for (let b = 0; b < bagian; b++) {
+      const grup = pilih.slice(b * SK_ZIP_BAGIAN, (b + 1) * SK_ZIP_BAGIAN), berkas = [];
+      for (let i = 0; i < grup.length; i++) {
+        prog('Menyusun ' + (b * SK_ZIP_BAGIAN + i + 1) + ' / ' + pilih.length + '…');
+        try { const g = sertData(grup[i]), blob = await sertPdf(g); berkas.push({ name: namaBerkasUnik(sertNamaBerkas(g), dipakai), bytes: new Uint8Array(await blob.arrayBuffer()) }); }
+        catch (x) { gagal.push(sertNamaTampil(grup[i])); galat = x && x.message || 'galat tidak diketahui'; }
+      }
+      if (berkas.length) { prog('Mengemas ZIP…'); saveBlob(zipBuat(berkas), nama + (bagian > 1 ? '_bagian-' + (b + 1) + '-dari-' + bagian : '') + '.zip'); ok += berkas.length; nZip++; }
+      if (b < bagian - 1) await jedaUnduh();
+    }
+    if (!ok) throw new Error('Tidak ada sertifikat yang berhasil disusun' + (galat ? ': ' + galat : '.'));
+    const lewat = semua.length - pilih.length;
+    toast(ok + ' sertifikat dikemas dalam ' + nZip + ' berkas ZIP.' + (nZip > 1 ? ' Bila browser meminta, izinkan unduhan berganda.' : '') + (lewat ? ' ' + lewat + ' sertifikat berkas unggahan tidak ikut.' : '') + (gagal.length ? ' ' + gagal.length + ' gagal disusun (' + gagal.slice(0, 3).join(', ') + (gagal.length > 3 ? ', …' : '') + ').' : ''), gagal.length ? 'info' : 'ok');
+  } catch (x) { toast(x.message || 'Gagal menyusun ZIP.', 'bad'); } finally { done(); }
+};
+/** Pencarian sertifikat peserta: semua sertifikat milik atlet itu dalam satu ZIP. */
+ACT.cfZip = async el => {
+  const list = S.cfList || []; if (list.length < 2) return;
+  const done = busy(el, 'Menyusun ZIP…'), dipakai = {}, berkas = []; let gagal = 0;
+  const prog = t => { el.innerHTML = '<span class="skel" style="display:inline-block;width:16px;height:16px;border-radius:50%"></span> ' + esc(t); };
+  try {
+    for (let i = 0; i < list.length; i++) {
+      prog('Mengambil ' + (i + 1) + ' / ' + list.length + '…');
+      try {
+        const r = await call('getCertificateFile', list[i].id, S.cfQ); if (!r.success) throw new Error(r.message);
+        if (r.data.gen) { const blob = await sertPdf(r.data.gen); berkas.push({ name: namaBerkasUnik(sertNamaBerkas(r.data.gen), dipakai), bytes: new Uint8Array(await blob.arrayBuffer()) }); }
+        else { const mx = /\.([A-Za-z0-9]{2,4})$/.exec(r.data.name || ''), ext = mx ? mx[1].toLowerCase() : 'pdf', blob = b64blob(r.data.b64, r.data.mime); berkas.push({ name: namaBerkasUnik((berkasAman(list[i].nama, 70) || 'Peserta') + ' - ' + (berkasAman(list[i].event, 80) || list[i].no), dipakai, ext), bytes: new Uint8Array(await blob.arrayBuffer()) }); }
+      } catch (x) { gagal++; }
+    }
+    if (!berkas.length) throw new Error('Sertifikat gagal diambil. Coba lagi.');
+    saveBlob(zipBuat(berkas), 'Sertifikat_' + (berkasAman(S.cfNama || list[0].nama, 60).replace(/\s+/g, '-') || 'peserta') + '.zip');
+    toast(berkas.length + ' sertifikat diunduh dalam satu ZIP.' + (gagal ? ' ' + gagal + ' gagal diambil.' : ''), gagal ? 'info' : 'ok');
+  } catch (x) { toast(x.message || 'Gagal menyusun ZIP.', 'bad'); } finally { done(); }
 };
 /* ══ v5.3.8 — SERTIFIKAT PETUGAS (panitia, wasit, juri, tim medis) ══
  * Panel di menu E-Sertifikat. Penerima berasal dari ID Card aktif (kategori PANITIA/WASIT/JURI/MEDIS) atau dari daftar nama yang

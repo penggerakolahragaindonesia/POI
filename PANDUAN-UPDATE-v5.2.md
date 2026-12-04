@@ -1,4 +1,4 @@
-# Panduan Update v5.1 → v5.4.2 — Penggerak Olahraga Indonesia
+# Panduan Update v5.1 → v5.4.3 — Penggerak Olahraga Indonesia
 
 Pembaruan ini **tidak menghapus data**. Sheet/kolom baru ditambahkan otomatis, URL `/exec` dan alamat GitHub Pages tetap sama.
 Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
@@ -26,6 +26,7 @@ Perkiraan waktu: 20–30 menit (belum termasuk pendaftaran Lynk.id).
 | 15 | **Cek Peserta** (v5.4.0) — **daftar nama peserta**, **total peserta** (disetujui, menunggu, putra/putri, sekolah, dojo, nomor), **rekap** per sekolah/dojo/kontingen/nomor/cabor/wilayah/tingkat, dan **edit data peserta** dengan validasi serta pratinjau dampak (nomor, tim, ID card, sertifikat, medali) sebelum disimpan | **Cek Peserta** — Super Admin, Operator Skor & Verifikator Berkas |
 | 16 | **Hasil resmi lengkap & e-sertifikat semua nama** (v5.4.1) — **setiap nama** di hasil resmi (juara 1–3, juara 3 tanpa medali, peringkat 4 dst., termasuk tiap anggota tim/pasangan) menjadi hasil di web dan bisa diberi **e-sertifikat sesuai peringkatnya**, termasuk nomor yang belum terdaftar; **klasemen medali tidak berubah** | **Impor Hasil Resmi** (kotak *Masukkan semua nama*) lalu **E-Sertifikat** → *Terbitkan* — Super Admin & Operator Skor |
 | 17 | **Link bukti transfer di Rekap keabsahan pelajar** (v5.4.2) — Excel **Rekap keabsahan pelajar** kini memuat, **per nama atlet**, status bukti dan **tautan Google Drive** bukti transfer yang diunggah akun pendaftarnya | **Laporan & Ekspor** → **Rekap keabsahan pelajar** → **Excel** — Super Admin & Admin Keuangan |
+| 18 | **Unduh ZIP sertifikat** (v5.4.3) — banyak sertifikat sekaligus dalam **satu ZIP**: **satu PDF per sertifikat**, nama berkas **`Nama Penerima - Nomor Lomba.pdf`** (petugas: `Nama - Peran`); pecah otomatis bila lebih dari 60 sertifikat. Peserta yang punya beberapa sertifikat juga mendapat tombol **Unduh semua (ZIP)** | **E-Sertifikat** → *Sertifikat terbit* → centang → **Unduh ZIP terpilih** — Super Admin & Operator Skor; **Sertifikat** (halaman publik) → **Unduh semua (ZIP)** — atlet |
 
 Perbaikan: `SETUP_SUPABASE.sql` tidak lagi memicu galat *"DELETE requires a WHERE clause"*.
 
@@ -1208,3 +1209,65 @@ Panitia keuangan dan verifikasi sering perlu mencocokkan **nama atlet** dengan *
 | Dua atlet berbeda memiliki tautan yang sama | Benar: keduanya satu pengajuan, satu transfer (bagian 3) |
 | Berkas bukti tidak ditemukan (*"File not found"*) | Berkas dihapus dari Drive, atau folder dipindahkan ke akun lain. ID berkas tetap tercatat di lembar **Pembayaran** Excel Keuangan |
 | Spanduk "Backend Apps Script masih v5.4.1" | Berkas `Rest.gs` sudah diganti tetapi **Versi baru** belum diterapkan → langkah 2 |
+
+
+---
+
+## X. v5.4.3 — Unduh ZIP sertifikat: satu PDF per sertifikat, diberi nama atlet dan nomor lomba
+
+### 1. Untuk apa
+Sebelumnya sertifikat hanya bisa diunduh **satu per satu** (berkas bernama nomor sertifikat, mis. `SRT-JBD26-00012.pdf`) atau digabung menjadi **satu PDF panjang** untuk dicetak. Kini ada pilihan ketiga: **satu ZIP berisi satu PDF per sertifikat**, dan nama setiap PDF berisi **nama penerima dan nomor lomba**, sehingga mudah dicari, disortir per nama, dan dibagikan ke sekolah, dojo, atau atlet.
+
+### 2. Cara memakai (panitia)
+1. Buka **E-Sertifikat** → gulir ke daftar **Sertifikat terbit**.
+2. Saring dengan **Event**, **Jenis** (prestasi / partisipasi / petugas), atau ketik nama/nomor di kolom cari.
+3. Centang sertifikat yang diinginkan, atau **Pilih semua hasil** untuk seluruh hasil penyaringan.
+4. Klik **Unduh ZIP terpilih (n)**. Kemajuan tampil di tombol (*Menyusun 12 / 150…*). Biarkan tab tetap terbuka sampai selesai.
+5. Browser mengunduh berkas ZIP. Ekstrak (di Windows: klik kanan → **Ekstrak semua** (*Extract All*); di HP: buka lewat aplikasi *Files*).
+
+Tombol **Unduh PDF terpilih** (satu PDF gabungan untuk dicetak sekaligus) tetap ada dan tidak berubah.
+
+### 3. Aturan nama berkas
+
+| Jenis sertifikat | Nama berkas di dalam ZIP |
+|------------------|--------------------------|
+| Prestasi (juara / peringkat) | `Nama Penerima - Nomor Lomba.pdf` — mis. `Muhammad Rizky Al-Fatih - Embu Tandoku Putra Kyu 6 - Kelas 1 - 2 SD.pdf` |
+| Partisipasi (tidak terkait nomor) | `Nama Penerima - Peserta.pdf` |
+| Panitia, wasit, juri, tim medis | `Nama Penerima - Peran.pdf` — mis. `Bambang Susilo - Wasit Lapangan.pdf` (bila peran kosong: `… - Wasit.pdf`) |
+
+- **Nomor lomba** diambil dari nomor pertandingan sertifikat itu, sama dengan yang tertulis di sertifikat. Tanda pemisah panjang ( — ) diganti ` - `.
+- **Karakter yang tidak boleh dipakai di nama berkas** (`\ / : * ? " < > |`) diganti spasi; spasi ganda dirapikan. Huruf beraksen dan aksara non-Latin tetap dipertahankan.
+- **Nama kembar** (nama dan nomor lomba sama, mis. dua atlet bernama sama dari sekolah berbeda) diberi nomor: `… .pdf`, `… (2).pdf`, `… (3).pdf`, agar tidak saling menimpa. Cek **nomor sertifikat** dan **QR** di dalam PDF bila perlu memastikan siapa pemilik masing-masing.
+- Nama atlet dipotong di 70 karakter dan nomor lomba di 110 karakter agar aman di Windows.
+- **Nama berkas ZIP**: `Sertifikat_<kode event>_<jenis>.zip` — mis. `Sertifikat_JBD26_Prestasi.zip`. Bila yang dicentang campuran jenis, kata terakhirnya `terpilih` (mis. `Sertifikat_JBD26_terpilih.zip`); bila campuran event, kode event dihilangkan (mis. `Sertifikat_Prestasi.zip` atau `Sertifikat_terpilih.zip`).
+
+### 4. Sertifikat banyak: dipecah otomatis
+Setiap berkas ZIP memuat **maksimal 60 sertifikat** supaya memori browser aman. Bila lebih, unduhan dipecah menjadi `…_bagian-1-dari-3.zip`, `…_bagian-2-dari-3.zip`, dst., dengan jeda singkat di antaranya. **Bila browser meminta, izinkan unduhan berganda** untuk situs ini. Nama berkas di semua bagian dijamin tidak kembar, jadi semua bagian aman diekstrak ke satu folder. Contoh: 358 sertifikat menjadi 6 berkas ZIP.
+
+### 5. Untuk atlet dan orang tua
+Di halaman publik **Sertifikat** (Cari & unduh sertifikat), setelah data pemilik cocok dan ditemukan **dua sertifikat atau lebih**, muncul tombol **Unduh semua (ZIP)**. Isinya semua sertifikat atas nama atlet itu, dengan aturan nama berkas yang sama (`Nama - Nomor Lomba.pdf`). Sertifikat berkas unggahan ikut dimasukkan apa adanya (nama: `Nama - Nama Event`). Tombol **Pratinjau** dan **Unduh** per sertifikat tetap ada.
+
+### 6. Yang perlu diketahui
+- **Dikerjakan di browser**, tanpa memakai kuota Apps Script. ZIP dibuat tanpa kompresi karena PDF sudah terkompresi; ukuran ZIP kira-kira jumlah sertifikat × ukuran PDF (±0,25 MB per sertifikat untuk desain standar; desain template berukuran besar bisa lebih). Pilih lebih sedikit sertifikat bila perangkat lambat.
+- **Sertifikat berkas unggahan** (bukan digital) **tidak ikut** di ZIP panitia, sama seperti PDF gabungan; jumlahnya disebut di pemberitahuan. Sertifikat digital selalu dibuat dari data terbaru dan template yang sedang berlaku.
+- Bila satu-dua sertifikat gagal disusun, sisanya tetap dikemas dan nama yang gagal disebut di pemberitahuan (tiga nama pertama).
+- Nama file mengikuti data **saat ini**: bila ejaan nama diubah lewat **Kelola Sertifikat** atau **Cek Peserta**, ZIP berikutnya memakai ejaan baru.
+- Windows membatasi panjang jalur lengkap berkas (±260 karakter). Bila ekstraksi ditolak karena nama terlalu panjang, ekstrak ke folder yang pendek, mis. `C:\Sertifikat`.
+- **Tidak ada kolom, sheet, atau tabel baru** dan **tidak ada langkah SQL**. Backend hanya naik nomor versi.
+
+### 7. Cara update dari 5.4.2
+1. **Supabase**: tidak perlu menjalankan SQL.
+2. **Apps Script**: ganti isi **`Rest.gs`** saja (hanya angka versi), lalu **Terapkan → Kelola deployment → ✏ → Versi baru → Terapkan**. `?action=ping` harus `"versi":"5.4.3"`. (Tidak perlu menjalankan `setupAppEnvironment`.)
+3. **Frontend**: jalankan skrip `update-frontend` (menyalin `index.html`, `js/app.js`, `css/style.css`; `js/config.js` Anda tidak disentuh), atau timpa ketiga berkas itu lalu `git push` → **Ctrl+Shift+R**. Fitur ZIP ada di frontend.
+4. Uji: **E-Sertifikat** → **Sertifikat terbit** → centang 2–3 sertifikat → **Unduh ZIP terpilih** → ekstrak, pastikan nama berkas berbentuk `Nama - Nomor Lomba.pdf` dan PDF terbuka.
+
+| Gejala | Penyebab & solusi |
+|--------|-------------------|
+| Tombol **Unduh ZIP terpilih** tidak ada | Frontend belum diperbarui → langkah 3, lalu Ctrl+Shift+R |
+| Tombol abu-abu (tidak bisa diklik) | Belum ada sertifikat **digital** yang dicentang (berkas unggahan tidak ikut ZIP) |
+| Hanya sebagian ZIP yang terunduh | Browser memblokir unduhan berganda → izinkan **Unduhan otomatis / Multiple downloads** untuk situs ini, lalu ulangi atau persempit pilihan |
+| Nama berkas ber-akhiran `(2)`, `(3)` | Ada nama dan nomor lomba yang sama (nama kembar) → bukan galat; bedakan lewat nomor sertifikat di dalam PDF |
+| Nama berkas berbunyi `… - Peserta.pdf` atau `… - Prestasi.pdf` | Sertifikat itu tidak terhubung ke nomor lomba → tetapkan nomor di **Kelola Sertifikat → Ubah** lalu unduh ulang |
+| Pesan "n gagal disusun" | Sertifikat tersebut gagal dibuat (mis. template gambar belum termuat) → coba lagi; bila berulang, periksa **Template Sertifikat** |
+| ZIP tidak bisa diekstrak di Windows | Jalur terlalu panjang (bagian 6) → ekstrak ke `C:\Sertifikat`; atau coba 7-Zip |
+| Spanduk "Backend Apps Script masih v5.4.2" | `Rest.gs` sudah diganti tetapi **Versi baru** belum diterapkan → langkah 2 |
